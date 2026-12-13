@@ -6,4 +6,4 @@ PWA mobile-first, offline-first: teleprompter sobre a câmera, rolagem fixa ou p
 - PWA: `manifest.webmanifest`, `sw.js`, ícones
 - Precisa de HTTPS para câmera e microfone (GitHub Pages serve).
 
-Versão 0.2.0.
+Versão 0.3.0: modo deitado limpo e comandos de voz opcionais ("comando pausar", "comando rolar", "comando início").

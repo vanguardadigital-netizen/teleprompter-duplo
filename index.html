@@ -119,6 +119,26 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 #toast.on{display:block}
 #toast.err{background:#5a1014}
 
+/* Deitado (landscape no celular): leitura limpa */
+#ctlBtn{display:none;position:absolute;z-index:10;top:calc(var(--st) + 8px);right:calc(var(--sr) + 8px);width:44px;height:44px;border-radius:22px;background:rgba(28,28,33,.7);padding:0;font-size:22px;line-height:44px}
+#studio.land #stage{bottom:0}
+#studio.land #previews,#studio.land #bar,#studio.land #quick{display:none}
+#studio.land #ctlBtn{display:block}
+#studio.land #prompter{height:100%!important;background:rgba(0,0,0,.9)}
+#studio.land #ptext{max-width:36em;margin:0 auto}
+#studio.land.ctl #bar{display:grid;background:rgba(11,11,13,.94)}
+#studio.land.ctl #quick{display:flex;bottom:calc(var(--barh) + var(--sb) + 8px)}
+#studio.land #recTimer{right:calc(var(--sr) + 62px)}
+#studio.land .single .badge{display:none}
+/* Comandos de voz */
+#cmdBadge{position:absolute;z-index:8;top:calc(var(--st) + 10px);left:50%;transform:translateX(-50%);font-size:12px;background:rgba(0,0,0,.72);border-radius:10px;padding:3px 10px;display:none;white-space:nowrap;pointer-events:none}
+#cmdBadge.on{display:block}
+#cmdBadge i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#777;margin-right:6px;vertical-align:middle}
+#cmdBadge.live i{background:#34c759}
+#cmdBadge.warn i{background:#ff9f0a}
+#cmdFlash{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%) scale(.9);z-index:21;background:rgba(229,9,20,.96);font-size:22px;font-weight:800;padding:12px 24px;border-radius:16px;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;white-space:nowrap}
+#cmdFlash.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+
 @media (max-width:360px){
   #quick{gap:4px}.qg button{min-width:40px;padding:0 7px}.qg span{min-width:46px;font-size:13px}#btnVoz{padding:0 12px}
   #bar{grid-template-columns:1fr 1fr 76px 1fr 1fr}.tb{font-size:11px}
@@ -129,6 +149,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
   #rec{width:56px;height:56px}#rec i{width:40px;height:40px}#rec.on i{width:22px;height:22px}
   .single .badge{bottom:64px}
 }
+@media (orientation:landscape) and (max-height:560px){#toast{bottom:auto;top:calc(var(--st) + 52px)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -169,6 +190,9 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
       <div class="qg"><button id="fontDn" aria-label="Diminuir fonte">A−</button><button id="fontUp" aria-label="Aumentar fonte">A+</button></div>
     </div>
     <div id="recTimer">● 00:00</div>
+    <div id="cmdBadge"><i></i><span id="cmdTxt">Comandos de voz</span></div>
+    <div id="cmdFlash" role="status" aria-live="assertive"></div>
+    <button id="ctlBtn" aria-label="Mostrar ou esconder controles">⋯</button>
     <div id="count"></div>
     <div id="camErr"><p id="camErrMsg"></p><div><button id="camRetry" class="primary">Tentar de novo</button><button id="camTextOnly">Usar só texto</button></div></div>
   </div>
@@ -196,6 +220,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div class="row"><label>Alinhamento</label><div class="seg" data-k="align"></div></div>
     <div class="row"><label>Espelhar texto</label><div class="seg" data-k="mirror"></div></div>
     <div class="row"><label>Contagem</label><div class="seg" data-k="countdown"></div></div>
+    <div class="row"><label>Comandos de voz</label><div class="seg" data-k="cmdVoice"></div><div class="info">Diga <b>"comando pausar"</b>, <b>"comando rolar"</b>, <b>"comando início"</b>, <b>"comando mais rápido"</b> ou <b>"comando mais devagar"</b>. Sem a palavra "comando", nada acontece. Precisa de internet (o navegador envia o áudio ao serviço de reconhecimento do Google ou da Apple) e fica pausado durante a gravação.</div></div>
     <div class="grp">Câmera e vídeo</div>
     <div class="row"><label>Formato do vídeo</label><div class="seg" data-k="format"></div><div class="info" id="fmtInfo"></div></div>
     <div class="row"><label>Qualidade</label><div class="seg" data-k="quality"></div><div class="info">Leve: 720p e 24 quadros/s. Use se o aparelho esquentar, travar ou não gravar os dois formatos.</div></div>
@@ -228,14 +253,14 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 
 <script>
 {
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const $ = s => document.querySelector(s);
 const LS_S = 'tpd.scripts', LS_P = 'tpd.prefs';
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
 const DEF = { fontSize:32, vel:10, scrollMode:'fixed', sens:'media', height:80, spacing:2, align:'left', mirror:false,
   countdown:3, fit:'cover', format:'both', facing:'user', activeId:null, offX:0, offY:0,
-  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null };
+  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false };
 const QUALITY = {
   padrao: { cap:1920, fps:30, cam:[1920,1440], bps:{ v:6e6, h:5e6, '34':6e6 } },
   leve:   { cap:1280, fps:24, cam:[1280,960],  bps:{ v:2.5e6, h:2e6, '34':2.5e6 } }
@@ -256,6 +281,7 @@ const OPTS = {
   format:[['v','Em pé 9:16'],['h','Deitado 16:9'],['both','Os dois'],['34','3:4 (mais aberto)']],
   quality:[['padrao','Padrão (1080p)'],['leve','Leve (720p)']],
   pmirror:[[true,'Sim'],[false,'Não']],
+  cmdVoice:[[false,'Desligado'],[true,'Ligado']],
   facing:[['user','Frente'],['environment','Trás']]
 };
 // Voz: limiar mínimo de RMS por sensibilidade e multiplicador sobre o ruído ambiente medido.
@@ -415,7 +441,7 @@ function layoutPreviews() {
   Object.assign(cH.style, { left: (W - hW) / 2 + 'px', top: top + vH + gap + 'px', width: hW + 'px', height: hH + 'px' });
 }
 let resizeT;
-addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if ($('#studio').classList.contains('on')) { layoutPreviews(); applyPrompter(true); } }, 120); });
+addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if ($('#studio').classList.contains('on')) { checkLand(); layoutPreviews(); applyPrompter(true); } }, 120); });
 
 function fmtText(t) {
   return esc(t).replace(/\[PAUSA\]/gi, '<span class="mk-pause">PAUSA</span>').replace(/^[ \t]*---[ \t]*$/gm, '<span class="mk-sep"></span>');
@@ -425,7 +451,7 @@ function setScroll(v) { S.pos = v; pscroll.scrollTop = v; S.setPos = pscroll.scr
 function applyPrompter(keepPos) {
   const ratio = keepPos && pscroll.scrollHeight ? S.pos / pscroll.scrollHeight : 0;
   const lh = lineH(), top = 12, pr = $('#prompter');
-  pr.style.height = (S.mode === 'text' ? 100 : prefs.height) + '%';
+  pr.style.height = (S.mode === 'text' ? 100 : prefs.height) + '%'; // no modo deitado o CSS força 100%
   pr.classList.toggle('mirror', !!prefs.mirror);
   ptext.style.fontSize = prefs.fontSize + 'px';
   ptext.style.textAlign = prefs.align;
@@ -491,8 +517,21 @@ function tick(t) {
 }
 // Toque/arraste/roda do mouse pausa a rolagem automática; a inércia do dedo também conta.
 pscroll.addEventListener('touchstart', () => { S.touching = true; }, { passive: true });
-['touchend', 'touchcancel'].forEach(ev => pscroll.addEventListener(ev, () => { S.touching = false; S.manualUntil = performance.now() + MANUAL_MS; }, { passive: true }));
-['wheel', 'mousedown'].forEach(ev => pscroll.addEventListener(ev, () => { S.manualUntil = performance.now() + MANUAL_MS; }, { passive: true }));
+['touchend', 'touchcancel'].forEach(ev => pscroll.addEventListener(ev, () => {
+  S.touching = false;
+  if (S.tapped) { S.tapped = false; return; } // toque rápido não pausa a rolagem
+  S.manualUntil = performance.now() + MANUAL_MS;
+}, { passive: true }));
+// Toque rápido (sem arrastar) no texto: no modo deitado, mostra/esconde os controles.
+let tapStart = null;
+pscroll.addEventListener('pointerdown', e => { tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), top: pscroll.scrollTop }; }, { passive: true });
+pscroll.addEventListener('pointerup', e => {
+  if (!tapStart) return;
+  const quick = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 10 && performance.now() - tapStart.t < 300 && Math.abs(pscroll.scrollTop - tapStart.top) < 4;
+  tapStart = null;
+  if (quick && $('#studio').classList.contains('land')) { S.tapped = e.pointerType === 'touch'; S.manualUntil = 0; toggleControls(); }
+}, { passive: true });
+['wheel'].forEach(ev => pscroll.addEventListener(ev, () => { S.manualUntil = performance.now() + MANUAL_MS; }, { passive: true }));
 pscroll.addEventListener('scroll', () => { if (Math.abs(pscroll.scrollTop - S.setPos) > 3) S.manualUntil = performance.now() + MANUAL_MS; }, { passive: true });
 
 /* ---- monitor de desempenho na gravação ---- */
@@ -594,6 +633,109 @@ function renderNoise() {
 }
 $('#btnCalib').onclick = () => calibrate(false);
 
+/* ---- modo deitado (landscape no celular) ---- */
+let ctlT;
+function checkLand() {
+  const st = $('#studio');
+  const land = innerWidth > innerHeight && innerHeight <= 560; // celular deitado; computador não entra
+  if (land === st.classList.contains('land')) return;
+  st.classList.toggle('land', land);
+  st.classList.remove('ctl');
+  if (land) toast('Modo deitado: toque no texto ou em ⋯ para mostrar os controles.', 3500);
+}
+function showControls(on) {
+  const st = $('#studio'); clearTimeout(ctlT);
+  st.classList.toggle('ctl', on);
+  if (on) armHide();
+}
+function armHide() {
+  clearTimeout(ctlT);
+  ctlT = setTimeout(() => { if (!$('#sheet').classList.contains('on') && !S.counting) $('#studio').classList.remove('ctl'); }, 5000);
+}
+function toggleControls() { showControls(!$('#studio').classList.contains('ctl')); }
+$('#ctlBtn').onclick = toggleControls;
+['#bar', '#quick'].forEach(q => $(q).addEventListener('pointerdown', () => { if ($('#studio').classList.contains('land')) armHide(); }));
+
+/* ---- comandos de voz (Web Speech API, prefixo "comando") ---- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const CMD = { rec: null, live: false, offline: !navigator.onLine, errs: 0, restartT: 0, done: new Set(), lastAct: '', lastAt: 0, flashT: 0 };
+const CMDS = [
+  [/\bcomando\s+(pausar|pausa|parar|para|pare)\b/, 'pause', 'Pausar'],
+  [/\bcomando\s+(rolar|rola|continuar|continua|seguir|segue|comecar|come[cs]a)\b/, 'play', 'Rolar'],
+  [/\bcomando\s+(inicio|voltar|volta|topo)\b/, 'top', 'Início'],
+  [/\bcomando\s+(mais rapido|acelerar|acelera)\b/, 'faster', 'Mais rápido'],
+  [/\bcomando\s+(mais devagar|mais lento|devagar)\b/, 'slower', 'Mais devagar']
+];
+const norm = t => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const cmdWanted = () => prefs.cmdVoice && $('#studio').classList.contains('on') && !S.recording && !S.counting;
+function cmdSync() { if (cmdWanted()) cmdStart(); else cmdStop(); renderCmdBadge(); }
+function cmdStart() {
+  if (CMD.rec || CMD.offline) { renderCmdBadge(); return; }
+  if (!SR) return cmdOff('Este navegador não reconhece fala. Use toque, barra de espaço ou um controle Bluetooth.');
+  const r = new SR();
+  r.lang = 'pt-BR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  r.onstart = () => { CMD.live = true; CMD.done.clear(); renderCmdBadge(); };
+  r.onresult = e => {
+    CMD.errs = 0;
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = norm(e.results[i][0].transcript);
+      if (!t.includes('comando')) continue;
+      for (const [re, act, label] of CMDS) if (re.test(t)) runCmd(act, label, i);
+    }
+  };
+  r.onerror = e => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return;
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') return cmdOff('O navegador não liberou o microfone para comandos de voz.');
+    if (e.error === 'network') { CMD.offline = true; toast('Comandos de voz precisam de internet. Voltam sozinhos quando a conexão voltar.', 5000, true); return; }
+    if (e.error === 'audio-capture') toast('Microfone ocupado: comandos de voz pausados por enquanto.', 4000, true);
+    CMD.errs++;
+  };
+  r.onend = () => {
+    if (CMD.rec !== r) return;
+    CMD.rec = null; CMD.live = false; renderCmdBadge();
+    // O Chrome encerra a escuta contínua de tempos em tempos: reinicia com espera crescente.
+    if (cmdWanted() && !CMD.offline) {
+      if (CMD.errs >= 3) { toast('Comandos de voz pararam de responder neste aparelho. Desligue e ligue de novo em Ajustes.', 6000, true); return; }
+      clearTimeout(CMD.restartT); CMD.restartT = setTimeout(cmdStart, 300 + CMD.errs * 1500);
+    }
+  };
+  CMD.rec = r;
+  try { r.start(); } catch (e) { CMD.rec = null; }
+  renderCmdBadge();
+}
+function cmdStop() {
+  clearTimeout(CMD.restartT);
+  const r = CMD.rec; CMD.rec = null; CMD.live = false;
+  if (r) { try { r.abort(); } catch (e) {} }
+}
+function cmdOff(msg) { prefs.cmdVoice = false; savePrefs(); cmdStop(); toast(msg, 6000, true); renderSheet(); renderCmdBadge(); }
+function runCmd(act, label, idx) {
+  const key = idx + '|' + act, now = performance.now();
+  if (CMD.done.has(key) || (CMD.lastAct === act && now - CMD.lastAt < 1500)) return;
+  CMD.done.add(key); CMD.lastAct = act; CMD.lastAt = now;
+  if (act === 'pause') setRunning(false);
+  else if (act === 'play') { S.manualUntil = 0; setRunning(true); }
+  else if (act === 'top') $('#bTop').onclick();
+  else if (act === 'faster') $('#velUp').onclick();
+  else if (act === 'slower') $('#velDn').onclick();
+  const f = $('#cmdFlash');
+  f.textContent = '🎙 ' + label + (act === 'faster' || act === 'slower' ? ' · Vel ' + prefs.vel : '');
+  f.classList.add('on'); clearTimeout(CMD.flashT); CMD.flashT = setTimeout(() => f.classList.remove('on'), 1300);
+  if (navigator.vibrate) navigator.vibrate(30);
+}
+function renderCmdBadge() {
+  const b = $('#cmdBadge'), on = prefs.cmdVoice && $('#studio').classList.contains('on');
+  b.classList.toggle('on', on); if (!on) return;
+  let txt, cls = '';
+  if (S.recording || S.counting) { txt = 'Comandos pausados na gravação'; cls = 'warn'; }
+  else if (CMD.offline) { txt = 'Comandos: sem internet'; cls = 'warn'; }
+  else if (CMD.live) { txt = 'Comandos: ouvindo'; cls = 'live'; }
+  else txt = 'Comandos: iniciando…';
+  b.className = 'on ' + cls; $('#cmdTxt').textContent = txt;
+}
+addEventListener('online', () => { CMD.offline = false; CMD.errs = 0; cmdSync(); });
+addEventListener('offline', () => { CMD.offline = true; cmdStop(); renderCmdBadge(); });
+
 /* ---- câmera ---- */
 async function openCamera() {
   stopCamera(); $('#camErr').style.display = 'none';
@@ -654,11 +796,13 @@ function openStudio(mode) {
   wakeOn();
   if (mode === 'cam') openCamera();
   else { $('#previews').innerHTML = ''; if (prefs.scrollMode === 'voice') enableVoice(); }
+  checkLand(); applyPrompter(); cmdSync();
 }
 function closeStudio() {
   cancelAnimationFrame(S.raf); S.raf = 0;
-  S.running = false; stopCamera(); wakeOff();
-  $('#sheet').classList.remove('on');
+  S.running = false; stopCamera(); wakeOff(); cmdStop();
+  $('#sheet').classList.remove('on'); $('#studio').classList.remove('ctl');
+  renderCmdBadge();
 }
 $('#bText').onclick = () => { if (S.recording || S.counting) return toast('Pare a gravação primeiro.'); closeStudio(); show('editor'); };
 $('#bPlay').onclick = () => setRunning(!S.running);
@@ -674,7 +818,8 @@ $('#btnVoz').onclick = async () => {
 };
 document.addEventListener('keydown', e => {
   if (!$('#studio').classList.contains('on') || $('#sheet').classList.contains('on')) return;
-  if (e.code === 'Space') { e.preventDefault(); setRunning(!S.running); }
+  if (e.code === 'Space' || e.key === 'Enter' || e.key === 'MediaPlayPause') { e.preventDefault(); setRunning(!S.running); }
+  else if (e.key === 'Home') $('#bTop').onclick();
   else if (e.key === 'ArrowUp') $('#velUp').onclick(); else if (e.key === 'ArrowDown') $('#velDn').onclick();
 });
 
@@ -692,10 +837,10 @@ $('#rec').onclick = async () => {
   if (!('captureStream' in HTMLCanvasElement.prototype)) return toast('Este navegador não permite gravar o recorte da câmera. Atualize o navegador.', 6000, true);
   $('#sheet').classList.remove('on');
   if (prefs.countdown) {
-    S.counting = true; const c = $('#count'); c.style.display = 'flex';
+    S.counting = true; cmdSync(); const c = $('#count'); c.style.display = 'flex';
     for (let i = prefs.countdown; i > 0 && S.counting; i--) { c.textContent = i; await sleep(1000); }
     c.style.display = 'none';
-    if (!S.counting) return toast('Contagem cancelada.');
+    if (!S.counting) { cmdSync(); return toast('Contagem cancelada.'); }
     S.counting = false;
   }
   startRec();
@@ -732,8 +877,8 @@ function startRec() {
       toast(S.recs.length ? `Este aparelho não aguenta dois vídeos ao mesmo tempo. Gravando só o ${FMT[S.recs[0].fmt].short}. Dica: Qualidade Leve.` : 'Não consegui iniciar a gravação (' + e.name + '). Tente a qualidade Leve.', 7000, true);
     }
   }
-  if (!S.recs.length) return;
-  S.recording = true; S.t0 = performance.now();
+  if (!S.recs.length) { cmdSync(); return; }
+  S.recording = true; S.t0 = performance.now(); cmdSync();
   $('#rec').classList.add('on'); $('#rec').setAttribute('aria-label', 'Parar');
   const tm = $('#recTimer'); tm.style.display = 'block'; tm.classList.remove('warn'); tm.textContent = '● 00:00';
   S.timerI = setInterval(() => { tm.textContent = '● ' + mmss((performance.now() - S.t0) / 1000) + ' · ~' + mb(recBytes()); checkMem(); }, 250);
@@ -774,7 +919,7 @@ async function stopRec() {
     out.push({ fmt: i.fmt, blob, url: URL.createObjectURL(blob), ext, type, name: `teleprompter-${FMT[i.fmt].file}-${st}.${ext}` });
   }
   S.recs = []; S.bytes = 0;
-  if (!out.length) return toast('Nada foi gravado. Tente de novo com a qualidade Leve.', 6000, true);
+  if (!out.length) { cmdSync(); return toast('Nada foi gravado. Tente de novo com a qualidade Leve.', 6000, true); }
   closeStudio(); openReview(out, dur);
 }
 
@@ -810,14 +955,19 @@ $('#sheet').addEventListener('click', e => {
     if (k === 'facing' || k === 'quality') openCamera();
   }
   if (k === 'scrollMode') { if (v === 'voice') enableVoice(); else if (!S.audioTrack) disableVoice(); }
+  if (k === 'cmdVoice') {
+    if (v && !SR) return cmdOff('Este navegador não reconhece fala. Use toque, barra de espaço ou um controle Bluetooth.');
+    if (v) toast(CMD.offline ? 'Comandos ligados, mas sem internet agora. Eles começam quando a conexão voltar.' : 'Comandos ligados. Diga "comando pausar" ou "comando rolar".', 5000);
+    CMD.errs = 0; cmdSync();
+  }
 });
 $('#hRange').oninput = e => { prefs.height = +e.target.value; $('#hLbl').textContent = prefs.height + '%'; applyPrompter(true); savePrefs(); };
 $('#offX').oninput = e => { prefs.offX = +e.target.value; offLabels(); savePrefs(); };
 $('#offY').oninput = e => { prefs.offY = +e.target.value; offLabels(); savePrefs(); };
 $('#offXc').onclick = () => { prefs.offX = 0; renderSheet(); savePrefs(); };
 $('#offYc').onclick = () => { prefs.offY = 0; renderSheet(); savePrefs(); };
-$('#bSet').onclick = () => { renderSheet(); $('#sheet').classList.add('on'); };
-$('#sheetClose').onclick = $('#sheetBk').onclick = () => $('#sheet').classList.remove('on');
+$('#bSet').onclick = () => { renderSheet(); $('#sheet').classList.add('on'); clearTimeout(ctlT); };
+$('#sheetClose').onclick = $('#sheetBk').onclick = () => { $('#sheet').classList.remove('on'); if ($('#studio').classList.contains('land')) armHide(); };
 
 /* ============ REVISÃO ============ */
 const R = { items: [], sel: 0, dur: 0, busy: false };
