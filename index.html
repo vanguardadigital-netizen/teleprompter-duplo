@@ -130,6 +130,13 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 #studio.land.ctl #quick{display:flex;bottom:calc(var(--barh) + var(--sb) + 8px)}
 #studio.land #recTimer{right:calc(var(--sr) + 62px)}
 #studio.land .single .badge{display:none}
+/* Tela cheia */
+#fsBtn{position:absolute;z-index:10;top:calc(var(--st) + 8px);right:calc(var(--sr) + 8px);width:44px;height:44px;border-radius:22px;background:rgba(28,28,33,.7);padding:0;display:flex;align-items:center;justify-content:center}
+#fsBtn svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+#fsBtn[hidden]{display:none}
+#studio.land #ctlBtn{right:calc(var(--sr) + 60px)}
+#recTimer{right:calc(var(--sr) + 62px)}
+#studio.land #recTimer{right:calc(var(--sr) + 112px)}
 /* Comandos de voz */
 #cmdBadge{position:absolute;z-index:8;top:calc(var(--st) + 10px);left:50%;transform:translateX(-50%);font-size:12px;background:rgba(0,0,0,.72);border-radius:10px;padding:3px 10px;display:none;white-space:nowrap;pointer-events:none}
 #cmdBadge.on{display:block}
@@ -192,6 +199,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div id="recTimer">● 00:00</div>
     <div id="cmdBadge"><i></i><span id="cmdTxt">Comandos de voz</span></div>
     <div id="cmdFlash" role="status" aria-live="assertive"></div>
+    <button id="fsBtn" aria-label="Tela cheia" hidden><svg viewBox="0 0 24 24" id="fsIco"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button id="ctlBtn" aria-label="Mostrar ou esconder controles">⋯</button>
     <div id="count"></div>
     <div id="camErr"><p id="camErrMsg"></p><div><button id="camRetry" class="primary">Tentar de novo</button><button id="camTextOnly">Usar só texto</button></div></div>
@@ -219,6 +227,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div class="row"><label>Espaço antes do texto</label><div class="seg" data-k="spacing"></div></div>
     <div class="row"><label>Alinhamento</label><div class="seg" data-k="align"></div></div>
     <div class="row"><label>Espelhar texto</label><div class="seg" data-k="mirror"></div></div>
+    <div class="row"><label>Tela cheia ao abrir o teleprompter</label><div class="seg" data-k="autoFull"></div><div class="info">Esconde a barra do navegador e a barra de status (Android). No iPhone, instale o app na tela de início para ganhar a tela toda.</div></div>
     <div class="row"><label>Contagem</label><div class="seg" data-k="countdown"></div></div>
     <div class="row"><label>Comandos de voz</label><div class="seg" data-k="cmdVoice"></div><div class="info">Diga <b>"comando pausar"</b>, <b>"comando rolar"</b>, <b>"comando início"</b>, <b>"comando mais rápido"</b> ou <b>"comando mais devagar"</b>. Sem a palavra "comando", nada acontece. Precisa de internet (o navegador envia o áudio ao serviço de reconhecimento do Google ou da Apple) e fica pausado durante a gravação.</div></div>
     <div class="grp">Câmera e vídeo</div>
@@ -253,14 +262,14 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 
 <script>
 {
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const $ = s => document.querySelector(s);
 const LS_S = 'tpd.scripts', LS_P = 'tpd.prefs';
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
 const DEF = { fontSize:32, vel:10, scrollMode:'fixed', sens:'media', height:80, spacing:2, align:'left', mirror:false,
   countdown:3, fit:'cover', format:'both', facing:'user', activeId:null, offX:0, offY:0,
-  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false };
+  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true };
 const QUALITY = {
   padrao: { cap:1920, fps:30, cam:[1920,1440], bps:{ v:6e6, h:5e6, '34':6e6 } },
   leve:   { cap:1280, fps:24, cam:[1280,960],  bps:{ v:2.5e6, h:2e6, '34':2.5e6 } }
@@ -282,6 +291,7 @@ const OPTS = {
   quality:[['padrao','Padrão (1080p)'],['leve','Leve (720p)']],
   pmirror:[[true,'Sim'],[false,'Não']],
   cmdVoice:[[false,'Desligado'],[true,'Ligado']],
+  autoFull:[[true,'Sim'],[false,'Não']],
   facing:[['user','Frente'],['environment','Trás']]
 };
 // Voz: limiar mínimo de RMS por sensibilidade e multiplicador sobre o ruído ambiente medido.
@@ -364,8 +374,8 @@ $('#btnDel').onclick = () => {
   if (!confirm('Excluir este roteiro?')) return;
   scripts = scripts.filter(s => s !== active); saveScripts(); selectScript(scripts[0].id); toast('Roteiro excluído.');
 };
-$('#btnText').onclick = () => openStudio('text');
-$('#btnCam').onclick = () => openStudio('cam');
+$('#btnText').onclick = () => { if (prefs.autoFull) enterFS(); openStudio('text'); };
+$('#btnCam').onclick = () => { if (prefs.autoFull) enterFS(); openStudio('cam'); };
 $('#ver').textContent = 'Versão ' + VERSION;
 
 /* ============ ESTÚDIO ============ */
@@ -656,6 +666,24 @@ function toggleControls() { showControls(!$('#studio').classList.contains('ctl')
 $('#ctlBtn').onclick = toggleControls;
 ['#bar', '#quick'].forEach(q => $(q).addEventListener('pointerdown', () => { if ($('#studio').classList.contains('land')) armHide(); }));
 
+/* ---- tela cheia (como o F11 do computador) ---- */
+const fsEl = document.documentElement;
+const canFS = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const standaloneFull = () => matchMedia('(display-mode: fullscreen)').matches;
+async function enterFS() {
+  if (!canFS || isFS() || standaloneFull()) return;
+  try { await (fsEl.requestFullscreen ? fsEl.requestFullscreen({ navigationUI: 'hide' }) : fsEl.webkitRequestFullscreen()); } catch (e) {}
+}
+async function exitFS() { try { if (isFS()) await (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen()); } catch (e) {} }
+function renderFS() {
+  const b = $('#fsBtn'); b.hidden = !canFS || standaloneFull();
+  $('#fsIco').innerHTML = isFS() ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>' : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>';
+  b.setAttribute('aria-label', isFS() ? 'Sair da tela cheia' : 'Tela cheia');
+}
+$('#fsBtn').onclick = () => { if (isFS()) exitFS(); else enterFS(); };
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => { renderFS(); setTimeout(() => { if ($('#studio').classList.contains('on')) { checkLand(); layoutPreviews(); applyPrompter(true); } }, 150); }));
+
 /* ---- comandos de voz (Web Speech API, prefixo "comando") ---- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const CMD = { rec: null, live: false, offline: !navigator.onLine, errs: 0, restartT: 0, done: new Set(), lastAct: '', lastAt: 0, flashT: 0 };
@@ -796,7 +824,7 @@ function openStudio(mode) {
   wakeOn();
   if (mode === 'cam') openCamera();
   else { $('#previews').innerHTML = ''; if (prefs.scrollMode === 'voice') enableVoice(); }
-  checkLand(); applyPrompter(); cmdSync();
+  checkLand(); applyPrompter(); cmdSync(); renderFS();
 }
 function closeStudio() {
   cancelAnimationFrame(S.raf); S.raf = 0;
@@ -1053,7 +1081,7 @@ function clearReview() {
   R.items = [];
   player.pause(); player.removeAttribute('src'); player.load();
 }
-$('#revAgain').onclick = () => { clearReview(); openStudio('cam'); };
+$('#revAgain').onclick = () => { clearReview(); if (prefs.autoFull) enterFS(); openStudio('cam'); };
 $('#revEdit').onclick = () => { clearReview(); show('editor'); };
 addEventListener('pagehide', () => R.items.forEach(it => URL.revokeObjectURL(it.url)));
 addEventListener('beforeunload', e => { if (S.recording || R.items.length) { e.preventDefault(); e.returnValue = ''; } });
