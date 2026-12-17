@@ -65,6 +65,11 @@ textarea{flex:1;min-height:120px;width:100%;resize:none;background:var(--bg2);co
 .mk-sep{display:block;border-top:3px dashed rgba(255,255,255,.4);margin:.25em 0}
 #studio.textonly #prompter{height:100%!important;background:#000}
 #studio.textonly #previews,#studio.textonly #rec{visibility:hidden}
+#studio.textonly #btnLook,#studio.textonly #btnZoom{display:none}
+#btnLook,#btnZoom{padding:0 14px;font-size:14px;font-weight:600}
+#bText.arm{color:var(--red)}
+.rgrid button.danger{border:1px solid #5a1a1e;color:#ff8a8f;background:transparent}
+.rgrid button.danger.arm{background:var(--red);color:#fff}
 #quick{position:absolute;left:0;right:0;bottom:10px;z-index:7;display:flex;justify-content:center;gap:8px;padding:0 calc(var(--sr) + 8px) 0 calc(var(--sl) + 8px);flex-wrap:wrap}
 .qg{display:flex;align-items:center;background:rgba(28,28,33,.88);border-radius:22px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .qg button{background:transparent;min-width:44px;padding:0 10px;font-weight:700;border-radius:22px}
@@ -194,6 +199,8 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div id="quick">
       <button id="btnVoz" class="qg">Voz<i id="vmeter"></i><i id="vtick"></i></button>
       <div class="qg"><button id="velDn" aria-label="Diminuir velocidade">−</button><span id="velLbl">Vel 10</span><button id="velUp" aria-label="Aumentar velocidade">+</button></div>
+      <button id="btnZoom" class="qg" aria-label="Zoom da câmera">🔍 <span id="zoomLbl">1x</span></button>
+      <button id="btnLook" class="qg" aria-label="Trocar filtro de imagem">✦ <span id="lookLbl">Natural</span></button>
       <div class="qg"><button id="fontDn" aria-label="Diminuir fonte">A−</button><button id="fontUp" aria-label="Aumentar fonte">A+</button></div>
     </div>
     <div id="recTimer">● 00:00</div>
@@ -236,6 +243,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div class="row"><label>Câmera</label><div class="seg" data-k="facing"></div></div>
     <div class="row"><label>Espelhar a prévia (câmera da frente)</label><div class="seg" data-k="pmirror"></div><div class="info">O arquivo gravado nunca sai espelhado. Escolha "Não" para ver na tela exatamente o que vai para o vídeo.</div></div>
     <div class="row"><label>Imagem</label><div class="seg" data-k="fit"></div><div class="info">Com um formato só, "Inteira" mostra o corte completo que será gravado.</div></div>
+    <div class="row"><label>Filtro de imagem</label><div class="seg" data-k="look"></div><div class="info">Sai gravado nos vídeos. Iluminar: mais luz e pele mais uniforme. Quente: cor mais viva. Também troca pelo botão ✦ na tela.</div></div>
     <div class="row" id="rowOffX"><label>Enquadramento do Em pé <b id="offXLbl">centro</b></label><div class="inl"><input type="range" id="offX" min="-100" max="100" step="5" aria-label="Mover o corte em pé para a esquerda ou direita"><button id="offXc" class="ghost">Centro</button></div></div>
     <div class="row" id="rowOffY"><label>Enquadramento do Deitado <b id="offYLbl">centro</b></label><div class="inl"><input type="range" id="offY" min="-100" max="100" step="5" aria-label="Mover o corte deitado para cima ou para baixo"><button id="offYc" class="ghost">Centro</button></div></div>
   </div>
@@ -254,6 +262,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
       <button id="revShare" class="full">Compartilhar</button>
       <button id="revAgain">Gravar de novo</button>
       <button id="revEdit">Editar texto</button>
+      <button id="revDiscard" class="full danger">Descartar vídeo</button>
     </div>
   </div>
 </section>
@@ -262,14 +271,14 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 
 <script>
 {
-const VERSION = '0.3.1';
+const VERSION = '0.4.1';
 const $ = s => document.querySelector(s);
 const LS_S = 'tpd.scripts', LS_P = 'tpd.prefs';
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
 const DEF = { fontSize:32, vel:10, scrollMode:'fixed', sens:'media', height:80, spacing:2, align:'left', mirror:false,
   countdown:3, fit:'cover', format:'both', facing:'user', activeId:null, offX:0, offY:0,
-  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true };
+  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true, look:'natural', zoom:1 };
 const QUALITY = {
   padrao: { cap:1920, fps:30, cam:[1920,1440], bps:{ v:6e6, h:5e6, '34':6e6 } },
   leve:   { cap:1280, fps:24, cam:[1280,960],  bps:{ v:2.5e6, h:2e6, '34':2.5e6 } }
@@ -292,7 +301,17 @@ const OPTS = {
   pmirror:[[true,'Sim'],[false,'Não']],
   cmdVoice:[[false,'Desligado'],[true,'Ligado']],
   autoFull:[[true,'Sim'],[false,'Não']],
-  facing:[['user','Frente'],['environment','Trás']]
+  facing:[['user','Frente'],['environment','Trás']],
+  look:[['natural','Natural'],['iluminar','Iluminar'],['quente','Quente']]
+};
+// Filtros de imagem: aplicados no canvas, então saem na prévia e nos arquivos.
+// css = ctx.filter (Chrome/Android, Safari 18+); fb = alternativa por mistura de camadas; soft = suavização leve.
+const LOOKS = {
+  natural:  { label:'Natural' },
+  iluminar: { label:'Iluminar', css:'brightness(1.1) contrast(0.94) saturate(1.06)', soft:0.25,
+              fb:[['screen','rgba(255,255,255,0.10)']] },
+  quente:   { label:'Quente', css:'saturate(1.22) contrast(1.05) sepia(0.14) brightness(1.03)', soft:0,
+              fb:[['soft-light','rgba(255,150,60,0.30)'],['screen','rgba(255,200,150,0.05)']] }
 };
 // Voz: limiar mínimo de RMS por sensibilidade e multiplicador sobre o ruído ambiente medido.
 const TH = { baixa:0.045, media:0.025, alta:0.012 };
@@ -312,6 +331,9 @@ const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); re
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('Não foi possível salvar no aparelho (armazenamento cheio ou modo anônimo).', 5000, true); } };
 const prefs = Object.assign({}, DEF, load(LS_P, {}));
 if (!QUALITY[prefs.quality]) prefs.quality = DEF.quality;
+if (!LOOKS[prefs.look]) prefs.look = 'natural';
+const ZOOMS = [1, 1.25, 1.5, 2];
+if (!ZOOMS.includes(prefs.zoom)) prefs.zoom = 1;
 const savePrefs = () => save(LS_P, prefs);
 let scripts = load(LS_S, []);
 if (!Array.isArray(scripts) || !scripts.length) scripts = [mkScript(SAMPLE)];
@@ -382,6 +404,47 @@ $('#ver').textContent = 'Versão ' + VERSION;
 const video = $('#cam'), stage = $('#stage'), pscroll = $('#pscroll'), ptext = $('#ptext');
 const cv = {}, cctx = {};
 for (const f of Object.keys(FMT)) { cv[f] = document.createElement('canvas'); cv[f].width = 2; cv[f].height = 2; cctx[f] = cv[f].getContext('2d', { alpha: false }); }
+// ctx.filter existe e funciona? (Safari antigo ignora; aí usamos camadas de cor.)
+const hasCtxFilter = (() => { try { const x = document.createElement('canvas').getContext('2d'); if (!('filter' in x)) return false; x.filter = 'brightness(1.1)'; return x.filter === 'brightness(1.1)'; } catch (e) { return false; } })();
+// Canvas pequeno para a suavização: reduzir e ampliar de volta borra de leve, custo baixo.
+const softCv = document.createElement('canvas'), softCtx = softCv.getContext('2d', { alpha: false });
+function drawFrame(f, r) {
+  const c = cv[f], x = cctx[f], L = LOOKS[prefs.look] || LOOKS.natural;
+  if (!L.css) { x.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height); return; }
+  if (hasCtxFilter) x.filter = L.css;
+  x.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
+  if (hasCtxFilter) x.filter = 'none';
+  if (L.soft) {
+    const sw = Math.max(2, Math.round(c.width / 6)), sh = Math.max(2, Math.round(c.height / 6));
+    if (softCv.width !== sw || softCv.height !== sh) { softCv.width = sw; softCv.height = sh; }
+    softCtx.drawImage(c, 0, 0, sw, sh);
+    x.globalAlpha = L.soft; x.imageSmoothingQuality = 'low';
+    x.drawImage(softCv, 0, 0, c.width, c.height);
+    x.globalAlpha = 1;
+  }
+  if (!hasCtxFilter && L.fb) {
+    for (const [op, col] of L.fb) { x.globalCompositeOperation = op; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); }
+    x.globalCompositeOperation = 'source-over';
+  }
+}
+// Zoom: usa o zoom óptico/do sensor quando a câmera oferece; senão, recorte digital (perde um pouco de nitidez).
+let hwZoom = null; // { min, max } quando a câmera suporta zoom
+function digitalZoom() { return hwZoom ? 1 : prefs.zoom; }
+function detectZoom() {
+  hwZoom = null;
+  const t = S.stream && S.stream.getVideoTracks()[0];
+  try { const c = t && t.getCapabilities && t.getCapabilities(); if (c && c.zoom && c.zoom.max > c.zoom.min) hwZoom = { min: c.zoom.min, max: c.zoom.max }; } catch (e) {}
+  applyZoom();
+}
+function applyZoom() {
+  $('#zoomLbl').textContent = String(prefs.zoom).replace('.', ',') + 'x';
+  const t = S.stream && S.stream.getVideoTracks()[0];
+  if (hwZoom && t) {
+    const z = Math.min(hwZoom.max, Math.max(hwZoom.min, hwZoom.min * prefs.zoom));
+    t.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => { hwZoom = null; });
+  }
+}
+function updateLookBtn() { $('#lookLbl').textContent = (LOOKS[prefs.look] || LOOKS.natural).label; }
 const S = { mode:'cam', stream:null, audioTrack:null, raf:0, last:0, lastDraw:0, newFrame:true, running:false, pos:0, setPos:0, cur:0,
   manualUntil:0, touching:false, resumeAt:0, recording:false, counting:false, recs:[], t0:0, timerI:0, vw:0, vh:0,
   bytes:0, memWarned:false, fps:{ n:0, t:0, low:0, warned:false }, hiddenDuringRec:false,
@@ -392,8 +455,9 @@ const previewMirrored = () => prefs.facing === 'user' && prefs.pmirror;
 // Limite de memória para a gravação (os vídeos ficam na RAM até serem salvos).
 const MEM_LIMIT = Math.min(1536, (navigator.deviceMemory || (isIOS ? 3 : 4)) * 128) * 1048576;
 
-function cropRect(vw, vh, r, ox, oy) {
+function cropRect(vw, vh, r, ox, oy, z = 1) {
   let sw, sh; if (vw / vh > r) { sh = vh; sw = vh * r; } else { sw = vw; sh = vw / r; }
+  sw /= z; sh /= z;
   const mx = (vw - sw) / 2, my = (vh - sh) / 2;
   return { sx: mx + mx * ox, sy: my + my * oy, sw, sh };
 }
@@ -402,7 +466,7 @@ function cropRect(vw, vh, r, ox, oy) {
 function cropFor(f, vw, vh) {
   const ox = f === 'v' ? (prefs.offX / 100) * (previewMirrored() ? -1 : 1) : 0;
   const oy = f === 'h' ? prefs.offY / 100 : 0;
-  return cropRect(vw, vh, FMT[f].r, ox, oy);
+  return cropRect(vw, vh, FMT[f].r, ox, oy, digitalZoom());
 }
 function outSize(f, vw, vh) {
   const c = cropRect(vw, vh, FMT[f].r, 0, 0), cap = Q().cap; let w, h;
@@ -500,8 +564,7 @@ function tick(t) {
     const vw = video.videoWidth, vh = video.videoHeight;
     if (vw !== S.vw || vh !== S.vh) { S.vw = vw; S.vh = vh; sizeCanvases(); }
     for (const f of activeFormats()) {
-      const c = cv[f], r = cropFor(f, vw, vh);
-      cctx[f].drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
+      drawFrame(f, cropFor(f, vw, vh));
     }
     if (S.recording) S.fps.n++;
   }
@@ -785,6 +848,7 @@ async function openCamera() {
   if (!S.audioTrack) toast('Microfone indisponível: o vídeo será gravado sem áudio e o modo Voz não funciona.', 6000, true);
   st.getVideoTracks()[0].addEventListener('ended', () => { if (S.stream === st) { if (S.recording) stopRec(); camErr('A câmera foi desligada pelo sistema (outro app ou economia de bateria). Toque em "Tentar de novo".'); } });
   video.srcObject = st; try { await video.play(); } catch (e) {}
+  detectZoom();
   watchFrames();
   buildPreviews();
   if (prefs.scrollMode === 'voice') enableVoice();
@@ -832,10 +896,26 @@ function closeStudio() {
   $('#sheet').classList.remove('on'); $('#studio').classList.remove('ctl');
   renderCmdBadge();
 }
-$('#bText').onclick = () => { if (S.recording || S.counting) return toast('Pare a gravação primeiro.'); closeStudio(); show('editor'); };
+$('#bText').onclick = () => {
+  if (S.recording) {
+    if (!discardT) { const b = $('#bText'); b.classList.add('arm'); b.lastChild.textContent = 'Confirmar?'; toast('Toque de novo para descartar esta gravação.', 3000); discardT = setTimeout(disarmDiscard, 3000); return; }
+    return stopRec(true);
+  }
+  if (S.counting) return toast('Pare a gravação primeiro.');
+  closeStudio(); show('editor');
+};
 $('#bPlay').onclick = () => setRunning(!S.running);
 $('#bTop').onclick = () => { setRunning(false); setScroll(0); };
 $('#velDn').onclick = () => { prefs.vel = Math.max(1, prefs.vel - 1); savePrefs(); applyPrompter(); };
+$('#btnLook').onclick = () => {
+  const ks = Object.keys(LOOKS); prefs.look = ks[(ks.indexOf(prefs.look) + 1) % ks.length];
+  savePrefs(); updateLookBtn(); toast('Filtro: ' + LOOKS[prefs.look].label, 1500);
+};
+updateLookBtn();
+$('#btnZoom').onclick = () => {
+  prefs.zoom = ZOOMS[(ZOOMS.indexOf(prefs.zoom) + 1) % ZOOMS.length]; savePrefs(); applyZoom();
+  toast('Zoom ' + $('#zoomLbl').textContent + (hwZoom || prefs.zoom === 1 ? '' : ' (digital: um pouco menos nítido)'), 1800);
+};
 $('#velUp').onclick = () => { prefs.vel = Math.min(25, prefs.vel + 1); savePrefs(); applyPrompter(); };
 $('#fontDn').onclick = () => { prefs.fontSize = Math.max(18, prefs.fontSize - 2); savePrefs(); applyPrompter(true); };
 $('#fontUp').onclick = () => { prefs.fontSize = Math.min(56, prefs.fontSize + 2); savePrefs(); applyPrompter(true); };
@@ -898,7 +978,12 @@ function startRec() {
   S.fps = { n: 0, t: 0, low: 0, warned: false };
   for (const f of activeFormats()) {
     let it;
-    try { it = makeRecorder(f, mime); it.rec.start(1000); S.recs.push(it); }
+    try {
+      it = makeRecorder(f, mime);
+      // MP4 em pedaços (timeslice) sai com a duração errada no cabeçalho: editores como CapCut leem só os primeiros segundos.
+      if ((it.rec.mimeType || mime).includes('mp4')) it.rec.start(); else it.rec.start(1000);
+      S.recs.push(it);
+    }
     catch (e) {
       // Plano B: se o aparelho não aguenta dois gravadores, segue só com o que conseguiu iniciar.
       if (it) it.tracks.forEach(t => t.stop());
@@ -909,6 +994,7 @@ function startRec() {
   S.recording = true; S.t0 = performance.now(); cmdSync();
   $('#rec').classList.add('on'); $('#rec').setAttribute('aria-label', 'Parar');
   const tm = $('#recTimer'); tm.style.display = 'block'; tm.classList.remove('warn'); tm.textContent = '● 00:00';
+  syncTextBtn();
   S.timerI = setInterval(() => { tm.textContent = '● ' + mmss((performance.now() - S.t0) / 1000) + ' · ~' + mb(recBytes()); checkMem(); }, 250);
   setRunning(true);
 }
@@ -927,13 +1013,18 @@ function checkMem() {
   }
   if (bytes > MEM_LIMIT) { toast('Limite de memória atingido: gravação encerrada para não perder o vídeo.', 7000, true); stopRec(); }
 }
-async function stopRec() {
+async function stopRec(discard = false) {
   if (!S.recording) return;
-  S.recording = false; clearInterval(S.timerI); setRunning(false);
+  S.recording = false; disarmDiscard(); clearInterval(S.timerI); setRunning(false);
   $('#rec').classList.remove('on'); $('#rec').setAttribute('aria-label', 'Gravar'); $('#recTimer').style.display = 'none';
   const dur = (performance.now() - S.t0) / 1000;
   S.recs.forEach(i => { try { if (i.rec.state !== 'inactive') i.rec.stop(); } catch (e) {} });
   await Promise.race([Promise.all(S.recs.map(i => i.stopped)), sleep(5000)]);
+  if (discard) {
+    S.recs.forEach(i => { i.tracks.forEach(t => t.stop()); i.chunks.length = 0; });
+    S.recs = []; S.bytes = 0; cmdSync(); setScroll(0);
+    return toast('Gravação descartada.');
+  }
   const d = new Date(), p2 = n => String(n).padStart(2, '0');
   const st = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const out = [];
@@ -942,7 +1033,8 @@ async function stopRec() {
     if (!i.chunks.length) { toast(`O vídeo ${FMT[i.fmt].short} saiu vazio neste aparelho.`, 6000, true); continue; }
     const type = (i.rec.mimeType || i.chunks[0].type || 'video/webm').split(';')[0];
     const ext = type.includes('mp4') ? 'mp4' : 'webm';
-    const blob = new Blob(i.chunks, { type });
+    let blob = new Blob(i.chunks, { type });
+    if (ext === 'mp4') blob = await fixMp4Duration(blob, dur);
     i.chunks.length = 0; // libera os pedaços: o arquivo final já tem tudo
     out.push({ fmt: i.fmt, blob, url: URL.createObjectURL(blob), ext, type, name: `teleprompter-${FMT[i.fmt].file}-${st}.${ext}` });
   }
@@ -950,6 +1042,43 @@ async function stopRec() {
   if (!out.length) { cmdSync(); return toast('Nada foi gravado. Tente de novo com a qualidade Leve.', 6000, true); }
   closeStudio(); openReview(out, dur);
 }
+
+// Garante a duração certa no cabeçalho do MP4 (mvhd/tkhd/mdhd). Só mexe se vier zerada ou bem menor que a real.
+async function fixMp4Duration(blob, dur) {
+  try {
+    const head = new Uint8Array(await blob.slice(0, Math.min(blob.size, 262144)).arrayBuffer());
+    const dv = new DataView(head.buffer); let changed = false, movieTs = 1000;
+    const typ = o => String.fromCharCode(head[o + 4], head[o + 5], head[o + 6], head[o + 7]);
+    const setDur = (off, v, val) => { if (v === 1) { dv.setUint32(off, Math.floor(val / 4294967296)); dv.setUint32(off + 4, val >>> 0); } else dv.setUint32(off, Math.min(val, 4294967295)); };
+    const getDur = (off, v) => v === 1 ? dv.getUint32(off) * 4294967296 + dv.getUint32(off + 4) : dv.getUint32(off);
+    const walk = (o, end) => {
+      while (o + 8 <= end) {
+        let sz = dv.getUint32(o); const t = typ(o);
+        if (sz === 1 || sz < 8 || o + sz > end) return; // caixa grande ou fora do trecho lido: para aqui
+        const v = head[o + 8];
+        if (t === 'mvhd') {
+          movieTs = dv.getUint32(o + (v === 1 ? 28 : 20)); const off = o + (v === 1 ? 32 : 24);
+          const want = Math.round(dur * movieTs); if (getDur(off, v) < want * 0.9) { setDur(off, v, want); changed = true; }
+        } else if (t === 'tkhd') {
+          const off = o + (v === 1 ? 36 : 28), want = Math.round(dur * movieTs);
+          if (getDur(off, v) < want * 0.9) { setDur(off, v, want); changed = true; }
+        } else if (t === 'mdhd') {
+          const ts = dv.getUint32(o + (v === 1 ? 28 : 20)), off = o + (v === 1 ? 32 : 24), want = Math.round(dur * ts);
+          if (getDur(off, v) < want * 0.9) { setDur(off, v, want); changed = true; }
+        }
+        if (t === 'moov' || t === 'trak' || t === 'mdia') walk(o + 8, o + sz);
+        if (t === 'moov') return;
+        o += sz;
+      }
+    };
+    walk(0, head.length);
+    return changed ? new Blob([head, blob.slice(head.length)], { type: blob.type }) : blob;
+  } catch (e) { return blob; }
+}
+// Descartar durante a gravação: dois toques para não perder um vídeo por engano.
+let discardT = 0;
+function disarmDiscard() { clearTimeout(discardT); discardT = 0; const b = $('#bText'); b.classList.remove('arm'); b.lastChild.textContent = S.recording ? 'Descartar' : 'Texto'; }
+function syncTextBtn() { disarmDiscard(); }
 
 /* ============ GAVETA ============ */
 function renderSheet() {
@@ -982,6 +1111,7 @@ $('#sheet').addEventListener('click', e => {
     if (k === 'fit' || k === 'pmirror') layoutPreviews();
     if (k === 'facing' || k === 'quality') openCamera();
   }
+  if (k === 'look') updateLookBtn();
   if (k === 'scrollMode') { if (v === 'voice') enableVoice(); else if (!S.audioTrack) disableVoice(); }
   if (k === 'cmdVoice') {
     if (v && !SR) return cmdOff('Este navegador não reconhece fala. Use toque, barra de espaço ou um controle Bluetooth.');
@@ -1018,6 +1148,7 @@ function openReview(items, dur) {
     $('#saveHint').textContent = two ? 'Os dois arquivos baixam em sequência. Se o navegador pedir, permita vários downloads.' : '';
   }
   $('#revShare').style.display = canShareFiles ? '' : 'none';
+  clearTimeout(revDiscT); revDiscT = 0; $('#revDiscard').classList.remove('arm'); $('#revDiscard').textContent = two ? 'Descartar os 2 vídeos' : 'Descartar vídeo';
   selectRev(0);
 }
 function selectRev(i) {
@@ -1083,6 +1214,12 @@ function clearReview() {
 }
 $('#revAgain').onclick = () => { clearReview(); if (prefs.autoFull) enterFS(); openStudio('cam'); };
 $('#revEdit').onclick = () => { clearReview(); show('editor'); };
+let revDiscT = 0;
+$('#revDiscard').onclick = () => {
+  const b = $('#revDiscard');
+  if (!revDiscT) { b.classList.add('arm'); b.textContent = 'Toque de novo para apagar'; revDiscT = setTimeout(() => { revDiscT = 0; b.classList.remove('arm'); b.textContent = R.items.length > 1 ? 'Descartar os 2 vídeos' : 'Descartar vídeo'; }, 3000); return; }
+  clearTimeout(revDiscT); revDiscT = 0; clearReview(); toast('Vídeo descartado.'); if (prefs.autoFull) enterFS(); openStudio('cam');
+};
 addEventListener('pagehide', () => R.items.forEach(it => URL.revokeObjectURL(it.url)));
 addEventListener('beforeunload', e => { if (S.recording || R.items.length) { e.preventDefault(); e.returnValue = ''; } });
 
