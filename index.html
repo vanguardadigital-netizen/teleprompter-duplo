@@ -65,6 +65,8 @@ textarea{flex:1;min-height:120px;width:100%;resize:none;background:var(--bg2);co
 .mk-sep{display:block;border-top:3px dashed rgba(255,255,255,.4);margin:.25em 0}
 #studio.textonly #prompter{height:100%!important;background:#000}
 #studio.textonly #previews,#studio.textonly #rec{visibility:hidden}
+#studio.textonly #btnLook{display:none}
+#btnLook{padding:0 14px;font-size:14px;font-weight:600}
 #quick{position:absolute;left:0;right:0;bottom:10px;z-index:7;display:flex;justify-content:center;gap:8px;padding:0 calc(var(--sr) + 8px) 0 calc(var(--sl) + 8px);flex-wrap:wrap}
 .qg{display:flex;align-items:center;background:rgba(28,28,33,.88);border-radius:22px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .qg button{background:transparent;min-width:44px;padding:0 10px;font-weight:700;border-radius:22px}
@@ -194,6 +196,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div id="quick">
       <button id="btnVoz" class="qg">Voz<i id="vmeter"></i><i id="vtick"></i></button>
       <div class="qg"><button id="velDn" aria-label="Diminuir velocidade">−</button><span id="velLbl">Vel 10</span><button id="velUp" aria-label="Aumentar velocidade">+</button></div>
+      <button id="btnLook" class="qg" aria-label="Trocar filtro de imagem">✦ <span id="lookLbl">Natural</span></button>
       <div class="qg"><button id="fontDn" aria-label="Diminuir fonte">A−</button><button id="fontUp" aria-label="Aumentar fonte">A+</button></div>
     </div>
     <div id="recTimer">● 00:00</div>
@@ -236,6 +239,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div class="row"><label>Câmera</label><div class="seg" data-k="facing"></div></div>
     <div class="row"><label>Espelhar a prévia (câmera da frente)</label><div class="seg" data-k="pmirror"></div><div class="info">O arquivo gravado nunca sai espelhado. Escolha "Não" para ver na tela exatamente o que vai para o vídeo.</div></div>
     <div class="row"><label>Imagem</label><div class="seg" data-k="fit"></div><div class="info">Com um formato só, "Inteira" mostra o corte completo que será gravado.</div></div>
+    <div class="row"><label>Filtro de imagem</label><div class="seg" data-k="look"></div><div class="info">Sai gravado nos vídeos. Iluminar: mais luz e pele mais uniforme. Quente: cor mais viva. Também troca pelo botão ✦ na tela.</div></div>
     <div class="row" id="rowOffX"><label>Enquadramento do Em pé <b id="offXLbl">centro</b></label><div class="inl"><input type="range" id="offX" min="-100" max="100" step="5" aria-label="Mover o corte em pé para a esquerda ou direita"><button id="offXc" class="ghost">Centro</button></div></div>
     <div class="row" id="rowOffY"><label>Enquadramento do Deitado <b id="offYLbl">centro</b></label><div class="inl"><input type="range" id="offY" min="-100" max="100" step="5" aria-label="Mover o corte deitado para cima ou para baixo"><button id="offYc" class="ghost">Centro</button></div></div>
   </div>
@@ -262,14 +266,14 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 
 <script>
 {
-const VERSION = '0.3.1';
+const VERSION = '0.4.0';
 const $ = s => document.querySelector(s);
 const LS_S = 'tpd.scripts', LS_P = 'tpd.prefs';
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
 const DEF = { fontSize:32, vel:10, scrollMode:'fixed', sens:'media', height:80, spacing:2, align:'left', mirror:false,
   countdown:3, fit:'cover', format:'both', facing:'user', activeId:null, offX:0, offY:0,
-  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true };
+  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true, look:'natural' };
 const QUALITY = {
   padrao: { cap:1920, fps:30, cam:[1920,1440], bps:{ v:6e6, h:5e6, '34':6e6 } },
   leve:   { cap:1280, fps:24, cam:[1280,960],  bps:{ v:2.5e6, h:2e6, '34':2.5e6 } }
@@ -292,7 +296,17 @@ const OPTS = {
   pmirror:[[true,'Sim'],[false,'Não']],
   cmdVoice:[[false,'Desligado'],[true,'Ligado']],
   autoFull:[[true,'Sim'],[false,'Não']],
-  facing:[['user','Frente'],['environment','Trás']]
+  facing:[['user','Frente'],['environment','Trás']],
+  look:[['natural','Natural'],['iluminar','Iluminar'],['quente','Quente']]
+};
+// Filtros de imagem: aplicados no canvas, então saem na prévia e nos arquivos.
+// css = ctx.filter (Chrome/Android, Safari 18+); fb = alternativa por mistura de camadas; soft = suavização leve.
+const LOOKS = {
+  natural:  { label:'Natural' },
+  iluminar: { label:'Iluminar', css:'brightness(1.1) contrast(0.94) saturate(1.06)', soft:0.25,
+              fb:[['screen','rgba(255,255,255,0.10)']] },
+  quente:   { label:'Quente', css:'saturate(1.22) contrast(1.05) sepia(0.14) brightness(1.03)', soft:0,
+              fb:[['soft-light','rgba(255,150,60,0.30)'],['screen','rgba(255,200,150,0.05)']] }
 };
 // Voz: limiar mínimo de RMS por sensibilidade e multiplicador sobre o ruído ambiente medido.
 const TH = { baixa:0.045, media:0.025, alta:0.012 };
@@ -312,6 +326,7 @@ const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); re
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('Não foi possível salvar no aparelho (armazenamento cheio ou modo anônimo).', 5000, true); } };
 const prefs = Object.assign({}, DEF, load(LS_P, {}));
 if (!QUALITY[prefs.quality]) prefs.quality = DEF.quality;
+if (!LOOKS[prefs.look]) prefs.look = 'natural';
 const savePrefs = () => save(LS_P, prefs);
 let scripts = load(LS_S, []);
 if (!Array.isArray(scripts) || !scripts.length) scripts = [mkScript(SAMPLE)];
@@ -382,6 +397,30 @@ $('#ver').textContent = 'Versão ' + VERSION;
 const video = $('#cam'), stage = $('#stage'), pscroll = $('#pscroll'), ptext = $('#ptext');
 const cv = {}, cctx = {};
 for (const f of Object.keys(FMT)) { cv[f] = document.createElement('canvas'); cv[f].width = 2; cv[f].height = 2; cctx[f] = cv[f].getContext('2d', { alpha: false }); }
+// ctx.filter existe e funciona? (Safari antigo ignora; aí usamos camadas de cor.)
+const hasCtxFilter = (() => { try { const x = document.createElement('canvas').getContext('2d'); if (!('filter' in x)) return false; x.filter = 'brightness(1.1)'; return x.filter === 'brightness(1.1)'; } catch (e) { return false; } })();
+// Canvas pequeno para a suavização: reduzir e ampliar de volta borra de leve, custo baixo.
+const softCv = document.createElement('canvas'), softCtx = softCv.getContext('2d', { alpha: false });
+function drawFrame(f, r) {
+  const c = cv[f], x = cctx[f], L = LOOKS[prefs.look] || LOOKS.natural;
+  if (!L.css) { x.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height); return; }
+  if (hasCtxFilter) x.filter = L.css;
+  x.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
+  if (hasCtxFilter) x.filter = 'none';
+  if (L.soft) {
+    const sw = Math.max(2, Math.round(c.width / 6)), sh = Math.max(2, Math.round(c.height / 6));
+    if (softCv.width !== sw || softCv.height !== sh) { softCv.width = sw; softCv.height = sh; }
+    softCtx.drawImage(c, 0, 0, sw, sh);
+    x.globalAlpha = L.soft; x.imageSmoothingQuality = 'low';
+    x.drawImage(softCv, 0, 0, c.width, c.height);
+    x.globalAlpha = 1;
+  }
+  if (!hasCtxFilter && L.fb) {
+    for (const [op, col] of L.fb) { x.globalCompositeOperation = op; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); }
+    x.globalCompositeOperation = 'source-over';
+  }
+}
+function updateLookBtn() { $('#lookLbl').textContent = (LOOKS[prefs.look] || LOOKS.natural).label; }
 const S = { mode:'cam', stream:null, audioTrack:null, raf:0, last:0, lastDraw:0, newFrame:true, running:false, pos:0, setPos:0, cur:0,
   manualUntil:0, touching:false, resumeAt:0, recording:false, counting:false, recs:[], t0:0, timerI:0, vw:0, vh:0,
   bytes:0, memWarned:false, fps:{ n:0, t:0, low:0, warned:false }, hiddenDuringRec:false,
@@ -500,8 +539,7 @@ function tick(t) {
     const vw = video.videoWidth, vh = video.videoHeight;
     if (vw !== S.vw || vh !== S.vh) { S.vw = vw; S.vh = vh; sizeCanvases(); }
     for (const f of activeFormats()) {
-      const c = cv[f], r = cropFor(f, vw, vh);
-      cctx[f].drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
+      drawFrame(f, cropFor(f, vw, vh));
     }
     if (S.recording) S.fps.n++;
   }
@@ -836,6 +874,11 @@ $('#bText').onclick = () => { if (S.recording || S.counting) return toast('Pare 
 $('#bPlay').onclick = () => setRunning(!S.running);
 $('#bTop').onclick = () => { setRunning(false); setScroll(0); };
 $('#velDn').onclick = () => { prefs.vel = Math.max(1, prefs.vel - 1); savePrefs(); applyPrompter(); };
+$('#btnLook').onclick = () => {
+  const ks = Object.keys(LOOKS); prefs.look = ks[(ks.indexOf(prefs.look) + 1) % ks.length];
+  savePrefs(); updateLookBtn(); toast('Filtro: ' + LOOKS[prefs.look].label, 1500);
+};
+updateLookBtn();
 $('#velUp').onclick = () => { prefs.vel = Math.min(25, prefs.vel + 1); savePrefs(); applyPrompter(); };
 $('#fontDn').onclick = () => { prefs.fontSize = Math.max(18, prefs.fontSize - 2); savePrefs(); applyPrompter(true); };
 $('#fontUp').onclick = () => { prefs.fontSize = Math.min(56, prefs.fontSize + 2); savePrefs(); applyPrompter(true); };
@@ -982,6 +1025,7 @@ $('#sheet').addEventListener('click', e => {
     if (k === 'fit' || k === 'pmirror') layoutPreviews();
     if (k === 'facing' || k === 'quality') openCamera();
   }
+  if (k === 'look') updateLookBtn();
   if (k === 'scrollMode') { if (v === 'voice') enableVoice(); else if (!S.audioTrack) disableVoice(); }
   if (k === 'cmdVoice') {
     if (v && !SR) return cmdOff('Este navegador não reconhece fala. Use toque, barra de espaço ou um controle Bluetooth.');
