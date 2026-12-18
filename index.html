@@ -59,6 +59,9 @@ textarea{flex:1;min-height:120px;width:100%;resize:none;background:var(--bg2);co
 #pscroll::-webkit-scrollbar{display:none}
 #ptext{white-space:pre-wrap;overflow-wrap:break-word;font-weight:650;line-height:1.4;color:var(--pfg);text-shadow:0 2px 4px rgba(0,0,0,.9)}
 .lightbg #ptext{text-shadow:none}
+#lineHL{position:absolute;left:0;right:0;z-index:-1;pointer-events:none;background:rgba(255,255,255,.13);border-radius:6px;display:none;transition:top .12s linear}
+.lightbg #lineHL{background:rgba(0,0,0,.08)}
+#ptext .w.past,#ptext .mk-pause.past{opacity:.42}
 #ptext b.bd{font-weight:850;color:var(--pbold,inherit)}
 .bd-sub #ptext b.bd{text-decoration:underline;text-decoration-thickness:.09em;text-underline-offset:.14em}
 #pauseTag{position:absolute;left:50%;transform:translateX(-50%);z-index:7;background:#ffcc00;color:#000;font-weight:800;font-size:14px;border-radius:12px;padding:6px 14px;display:none;pointer-events:none;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.5)}
@@ -232,7 +235,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div id="previews"></div>
     <div id="prompter">
       <div id="arrow">▸</div>
-      <div id="pscroll"><div id="ptext"></div></div>
+      <div id="pscroll"><div id="lineHL"></div><div id="ptext"></div></div>
       <div id="manualTag">Rolagem pausada pelo toque</div>
       <div id="pauseTag"></div>
     </div>
@@ -274,6 +277,8 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div class="row"><label>[PAUSA] e | param o texto por</label><div class="seg" data-k="pauseSec"></div><div class="info">Ao chegar na marcação o texto para de verdade. Toque no texto ou em "Continuar" para seguir antes. Escreva [PAUSA 5] para uma pausa específica de 5 s.</div></div>
     <div class="row"><label>Tema de leitura</label><div class="seg" data-k="theme"></div>
       <div class="colors" id="customColors"><label>Texto <input type="color" id="fgC"></label><label>Fundo <input type="color" id="bgC"></label></div></div>
+    <div class="row"><label>Destacar a linha atual</label><div class="seg" data-k="hl"></div><div class="info">Uma faixa marca a linha na altura da seta e o que já foi lido fica apagado. Funciona na rolagem fixa e por voz.</div></div>
+    <div class="row"><label>Tocar numa palavra</label><div class="seg" data-k="tapJump"></div><div class="info">Toque rápido numa palavra leva aquela linha até a seta. Arrastar continua rolando à mão. No modo deitado, toque fora do texto ou em ⋯ para ver os controles.</div></div>
     <div class="row"><label>Destaque do negrito</label><div class="seg" data-k="bold"></div><div class="info">Palavras entre **asteriscos duplos**, entre *asteriscos* (como no WhatsApp) ou coladas em negrito do Word/Google Docs aparecem destacadas.</div></div>
     <div class="row"><label>Fundo sobre a câmera <b id="bgALbl">80%</b></label><input type="range" id="bgA" min="30" max="100" step="5"></div>
     <div class="row"><label>Margem lateral <b id="marLbl">0%</b></label><input type="range" id="mar" min="0" max="25" step="1"><div class="info">Deixa o texto mais estreito e perto da câmera, para o olhar não correr para os lados.</div></div>
@@ -360,7 +365,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 
 <script>
 {
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 const THEMES = { classico:['#ffffff','#000000'], amarelo:['#ffd400','#000000'], verde:['#7cfc8a','#000000'], papel:['#141414','#faf6eb'] };
 const $ = s => document.querySelector(s);
 const LS_S = 'tpd.scripts', LS_P = 'tpd.prefs';
@@ -368,7 +373,7 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
 const DEF = { fontSize:32, vel:10, scrollMode:'fixed', sens:'media', height:80, spacing:2, align:'left', mirror:false,
   countdown:3, fit:'cover', format:'both', facing:'user', activeId:null, offX:0, offY:0,
-  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true, look:'natural', zoom:1, pauseSec:3, theme:'classico', fgC:'#ffffff', bgC:'#000000', bgA:80, margin:0, bold:'amarelo' };
+  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true, look:'natural', zoom:1, pauseSec:3, theme:'classico', fgC:'#ffffff', bgC:'#000000', bgA:80, margin:0, bold:'amarelo', hl:true, tapJump:true };
 const QUALITY = {
   padrao: { cap:1920, fps:30, cam:[1920,1440], bps:{ v:6e6, h:5e6, '34':6e6 } },
   leve:   { cap:1280, fps:24, cam:[1280,960],  bps:{ v:2.5e6, h:2e6, '34':2.5e6 } }
@@ -395,6 +400,8 @@ const OPTS = {
   look:[['natural','Natural'],['iluminar','Iluminar'],['quente','Quente']],
   pauseSec:[[0,'Até eu tocar'],[2,'2 s'],[3,'3 s'],[5,'5 s']],
   theme:[['classico','Clássico'],['amarelo','Amarelo'],['verde','Verde'],['papel','Papel'],['custom','Minhas cores']],
+  hl:[[true,'Ligado'],[false,'Desligado']],
+  tapJump:[[true,'Pula até ela'],[false,'Desligado']],
   bold:[['amarelo','Amarelo'],['vermelho','Vermelho'],['sublinhado','Sublinhado'],['normal','Normal']]
 };
 // Filtros de imagem: aplicados no canvas, então saem na prévia e nos arquivos.
@@ -582,7 +589,7 @@ function applyZoom() {
   }
 }
 function updateLookBtn() { $('#lookLbl').textContent = (LOOKS[prefs.look] || LOOKS.natural).label; }
-const S = { pauses:null, pauseDirty:true, nextP:0, hold:null, micLabel:'', mode:'cam', stream:null, audioTrack:null, raf:0, last:0, lastDraw:0, newFrame:true, running:false, pos:0, setPos:0, cur:0,
+const S = { lines:null, curLine:-1, pauses:null, pauseDirty:true, nextP:0, hold:null, micLabel:'', mode:'cam', stream:null, audioTrack:null, raf:0, last:0, lastDraw:0, newFrame:true, running:false, pos:0, setPos:0, cur:0,
   manualUntil:0, touching:false, resumeAt:0, recording:false, counting:false, recs:[], t0:0, timerI:0, vw:0, vh:0,
   bytes:0, memWarned:false, fps:{ n:0, t:0, low:0, warned:false }, hiddenDuringRec:false,
   voice:{ ctx:null, an:null, buf:null, level:0, speaking:false, holdUntil:0, aboveSince:0, micStream:null, noise:null, calibUntil:0, calib:[] } };
@@ -666,13 +673,55 @@ function fmtText(t) {
 const readY = () => 12 + lineH() / 2; // linha da seta, em px a partir do topo da área de texto
 function measurePauses() {
   S.pauses = [...ptext.querySelectorAll('.mk-pause')].map(el => ({ el, y: el.offsetTop + el.offsetHeight / 2, s: el.dataset.s === '' ? null : +el.dataset.s }));
-  S.pauseDirty = false; syncNextPause();
+  S.pauseDirty = false; measureLines(); syncNextPause();
+}
+// Cada palavra vira <span class="w"> (para destacar a linha e tocar para pular).
+function wrapWords(root) {
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement.closest('.mk-pause') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const nodes = []; while (tw.nextNode()) nodes.push(tw.currentNode);
+  for (const n of nodes) {
+    const parts = n.nodeValue.split(/(\s+)/); if (parts.length < 2 && !parts[0].trim()) continue;
+    const frag = document.createDocumentFragment();
+    for (const part of parts) {
+      if (!part) continue;
+      if (/^\s+$/.test(part)) frag.appendChild(document.createTextNode(part));
+      else { const sp = document.createElement('span'); sp.className = 'w'; sp.textContent = part; frag.appendChild(sp); }
+    }
+    n.replaceWith(frag);
+  }
+}
+function measureLines() {
+  ptext.querySelectorAll('.past').forEach(e => e.classList.remove('past'));
+  const lines = []; let cur = null;
+  for (const el of ptext.querySelectorAll('.w, .mk-pause')) {
+    const top = el.offsetTop, h = el.offsetHeight;
+    if (!cur || top > cur.top + cur.h * 0.6) { cur = { top, h, els: [] }; lines.push(cur); }
+    cur.els.push(el);
+  }
+  S.lines = lines; S.curLine = -1;
+}
+function syncLine() {
+  const hl = $('#lineHL');
+  if (!prefs.hl || !S.lines || !S.lines.length) {
+    if (S.curLine !== -1 && S.lines) S.lines.forEach(L => L.els.forEach(e => e.classList.remove('past')));
+    S.curLine = -1; hl.style.display = 'none'; return;
+  }
+  const y = S.pos + readY(), L = S.lines, lh = lineH(); let lo = 0, hi = L.length - 1, i = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (L[m].top - (lh - L[m].h) / 2 <= y) { i = m; lo = m + 1; } else hi = m - 1; }
+  if (i === S.curLine) return;
+  const from = Math.max(0, Math.min(i, S.curLine)), to = Math.min(L.length - 1, Math.max(i, S.curLine));
+  for (let k = from; k <= to; k++) { const past = k < i; L[k].els.forEach(e => e.classList.toggle('past', past)); }
+  S.curLine = i;
+  if (i < 0) { hl.style.display = 'none'; return; }
+  hl.style.display = 'block'; hl.style.height = lh + 'px';
+  hl.style.top = (L[i].top - (lh - L[i].h) / 2) + 'px';
 }
 function syncNextPause() {
   if (!S.pauses) return;
   const line = S.pos + readY();
   S.nextP = S.pauses.findIndex(p => p.y > line + 2); if (S.nextP < 0) S.nextP = S.pauses.length;
   S.pauses.forEach((p, i) => p.el.classList.toggle('passed', i < S.nextP));
+  syncLine();
 }
 function holdAt(p, now) {
   const sec = p.s != null ? p.s : prefs.pauseSec;
@@ -782,6 +831,7 @@ function tick(t) {
     if (S.pos >= max) { S.pos = max; setRunning(false); }
     pscroll.scrollTop = S.pos; S.setPos = pscroll.scrollTop;
   }
+  if (S.lines) syncLine();
   S.raf = requestAnimationFrame(tick);
 }
 // Toque/arraste/roda do mouse pausa a rolagem automática; a inércia do dedo também conta.
@@ -800,6 +850,14 @@ pscroll.addEventListener('pointerup', e => {
   tapStart = null;
   if (!quick) return;
   if (S.hold) { S.tapped = e.pointerType === 'touch'; S.manualUntil = 0; releaseHold(); return; } // toque retoma a [PAUSA]
+  const w = prefs.tapJump && e.target.closest && e.target.closest('#ptext .w');
+  if (w) { // leva a linha da palavra até a seta
+    S.tapped = e.pointerType === 'touch'; S.manualUntil = 0;
+    const max = pscroll.scrollHeight - pscroll.clientHeight;
+    setScroll(Math.max(0, Math.min(max, w.offsetTop + w.offsetHeight / 2 - readY())));
+    S.cur = 0; S.resumeAt = performance.now();
+    return;
+  }
   if ($('#studio').classList.contains('land')) { S.tapped = e.pointerType === 'touch'; S.manualUntil = 0; toggleControls(); }
 }, { passive: true });
 ['wheel'].forEach(ev => pscroll.addEventListener(ev, () => { S.manualUntil = performance.now() + MANUAL_MS; }, { passive: true }));
@@ -1079,6 +1137,7 @@ function openStudio(mode) {
   S.mode = mode; show('studio');
   $('#studio').classList.toggle('textonly', mode === 'text');
   ptext.innerHTML = active.content.trim() ? fmtText(active.content) : '(Roteiro vazio. Toque em "Texto" e cole seu roteiro.)';
+  if (active.content.trim()) wrapWords(ptext);
   S.cur = 0; setRunning(false);
   applyPrompter(); setScroll(0); renderSheet(); updateFmtInfo();
   $('#rec').disabled = mode === 'text';

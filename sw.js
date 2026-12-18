@@ -1,5 +1,5 @@
 // Service worker do Teleprompter Duplo: abre offline e atualiza sozinho quando houver internet.
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 const CACHE = 'tpd-' + VERSION;
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 
