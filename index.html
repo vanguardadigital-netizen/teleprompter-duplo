@@ -59,6 +59,8 @@ textarea{flex:1;min-height:120px;width:100%;resize:none;background:var(--bg2);co
 #pscroll::-webkit-scrollbar{display:none}
 #ptext{white-space:pre-wrap;overflow-wrap:break-word;font-weight:650;line-height:1.4;color:var(--pfg);text-shadow:0 2px 4px rgba(0,0,0,.9)}
 .lightbg #ptext{text-shadow:none}
+#ptext b.bd{font-weight:850;color:var(--pbold,inherit)}
+.bd-sub #ptext b.bd{text-decoration:underline;text-decoration-thickness:.09em;text-underline-offset:.14em}
 #pauseTag{position:absolute;left:50%;transform:translateX(-50%);z-index:7;background:#ffcc00;color:#000;font-weight:800;font-size:14px;border-radius:12px;padding:6px 14px;display:none;pointer-events:none;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.5)}
 .mk-pause.passed{opacity:.45}
 .mirror #ptext{transform:scaleX(-1)}
@@ -209,7 +211,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <p class="sub">Cole o roteiro, abra a câmera e grave lendo.</p></div>
     <button id="btnMenu" aria-label="Menu: backup, tutorial e ajuda">☰</button></div>
     <div class="chips" id="chips"></div>
-    <textarea id="txt" placeholder="Digite ou cole seu roteiro aqui. Use [PAUSA] ou | para o texto parar, e uma linha com --- para separar blocos." spellcheck="true"></textarea>
+    <textarea id="txt" placeholder="Digite ou cole seu roteiro aqui. Use [PAUSA] ou | para o texto parar, *palavra* ou **palavra** para destacar, e uma linha com --- para separar blocos." spellcheck="true"></textarea>
     <div class="stats">
       <span id="stats">0 palavras</span>
       <span class="btns"><button id="btnDel" class="ghost">Excluir</button><button id="btnClear" class="ghost">Limpar</button></span>
@@ -272,6 +274,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
     <div class="row"><label>[PAUSA] e | param o texto por</label><div class="seg" data-k="pauseSec"></div><div class="info">Ao chegar na marcação o texto para de verdade. Toque no texto ou em "Continuar" para seguir antes. Escreva [PAUSA 5] para uma pausa específica de 5 s.</div></div>
     <div class="row"><label>Tema de leitura</label><div class="seg" data-k="theme"></div>
       <div class="colors" id="customColors"><label>Texto <input type="color" id="fgC"></label><label>Fundo <input type="color" id="bgC"></label></div></div>
+    <div class="row"><label>Destaque do negrito</label><div class="seg" data-k="bold"></div><div class="info">Palavras entre **asteriscos duplos**, entre *asteriscos* (como no WhatsApp) ou coladas em negrito do Word/Google Docs aparecem destacadas.</div></div>
     <div class="row"><label>Fundo sobre a câmera <b id="bgALbl">80%</b></label><input type="range" id="bgA" min="30" max="100" step="5"></div>
     <div class="row"><label>Margem lateral <b id="marLbl">0%</b></label><input type="range" id="mar" min="0" max="25" step="1"><div class="info">Deixa o texto mais estreito e perto da câmera, para o olhar não correr para os lados.</div></div>
     <div class="row"><label>Espaço antes do texto</label><div class="seg" data-k="spacing"></div></div>
@@ -357,7 +360,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 
 <script>
 {
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const THEMES = { classico:['#ffffff','#000000'], amarelo:['#ffd400','#000000'], verde:['#7cfc8a','#000000'], papel:['#141414','#faf6eb'] };
 const $ = s => document.querySelector(s);
 const LS_S = 'tpd.scripts', LS_P = 'tpd.prefs';
@@ -365,7 +368,7 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
 const DEF = { fontSize:32, vel:10, scrollMode:'fixed', sens:'media', height:80, spacing:2, align:'left', mirror:false,
   countdown:3, fit:'cover', format:'both', facing:'user', activeId:null, offX:0, offY:0,
-  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true, look:'natural', zoom:1, pauseSec:3, theme:'classico', fgC:'#ffffff', bgC:'#000000', bgA:80, margin:0 };
+  quality: weakDevice ? 'leve' : 'padrao', pmirror:true, noise:null, cmdVoice:false, autoFull:true, look:'natural', zoom:1, pauseSec:3, theme:'classico', fgC:'#ffffff', bgC:'#000000', bgA:80, margin:0, bold:'amarelo' };
 const QUALITY = {
   padrao: { cap:1920, fps:30, cam:[1920,1440], bps:{ v:6e6, h:5e6, '34':6e6 } },
   leve:   { cap:1280, fps:24, cam:[1280,960],  bps:{ v:2.5e6, h:2e6, '34':2.5e6 } }
@@ -391,7 +394,8 @@ const OPTS = {
   facing:[['user','Frente'],['environment','Trás']],
   look:[['natural','Natural'],['iluminar','Iluminar'],['quente','Quente']],
   pauseSec:[[0,'Até eu tocar'],[2,'2 s'],[3,'3 s'],[5,'5 s']],
-  theme:[['classico','Clássico'],['amarelo','Amarelo'],['verde','Verde'],['papel','Papel'],['custom','Minhas cores']]
+  theme:[['classico','Clássico'],['amarelo','Amarelo'],['verde','Verde'],['papel','Papel'],['custom','Minhas cores']],
+  bold:[['amarelo','Amarelo'],['vermelho','Vermelho'],['sublinhado','Sublinhado'],['normal','Normal']]
 };
 // Filtros de imagem: aplicados no canvas, então saem na prévia e nos arquivos.
 // css = ctx.filter (Chrome/Android, Safari 18+); fb = alternativa por mistura de camadas; soft = suavização leve.
@@ -460,7 +464,7 @@ function renderChips() {
   $('#chips').innerHTML = '<button class="chip new" data-new="1">+ Novo</button>' +
     scripts.map(s => `<button class="chip${s.id === active.id ? ' on' : ''}" data-id="${esc(s.id)}">${esc(titleOf(s))}</button>`).join('');
 }
-function countWords(t) { return t.replace(/\[PAUSA[^\]]*\]/gi, ' ').replace(/\|+/g, ' ').replace(/^\s*---\s*$/gm, ' ').trim().split(/\s+/).filter(Boolean).length; }
+function countWords(t) { return t.replace(/\*+/g, '').replace(/\[PAUSA[^\]]*\]/gi, ' ').replace(/\|+/g, ' ').replace(/^\s*---\s*$/gm, ' ').trim().split(/\s+/).filter(Boolean).length; }
 function updateStats() {
   const w = countWords(active.content || ''); const sec = Math.round(w / WPM * 60);
   $('#stats').innerHTML = `<b>${w}</b> palavras · ~${Math.floor(sec / 60)} min ${sec % 60} s falando`;
@@ -470,6 +474,47 @@ function selectScript(id) {
   prefs.activeId = active.id; savePrefs();
   txt.value = active.content; renderChips(); updateStats();
 }
+// Colar do Word/Google Docs/sites: negrito vira **texto** (o editor é texto simples)
+function htmlToMarked(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'); const runs = [];
+  const BLOCK = /^(P|DIV|LI|H[1-6]|TR|BLOCKQUOTE|UL|OL|TABLE|SECTION|ARTICLE)$/;
+  const isBold = (el, parent) => {
+    const fw = (el.style && el.style.fontWeight) || '';
+    if (fw) return fw === 'bold' || fw === 'bolder' || +fw >= 600;
+    if (/^(B|STRONG)$/.test(el.tagName)) return true;
+    return parent;
+  };
+  const nl = () => { if (runs.length && !/\n$/.test(runs[runs.length - 1].t)) runs.push({ t: '\n', b: false }); };
+  (function walk(node, bold) {
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) { const t = c.nodeValue.replace(/[\r\n]+/g, ' '); if (t) runs.push({ t, b: bold }); }
+      else if (c.nodeType === 1) {
+        if (/^(STYLE|SCRIPT|HEAD|TITLE|META)$/.test(c.tagName)) continue;
+        if (c.tagName === 'BR') { runs.push({ t: '\n', b: false }); continue; }
+        const blk = BLOCK.test(c.tagName); if (blk) nl();
+        walk(c, isBold(c, bold)); if (blk) nl();
+      }
+    }
+  })(doc.body, false);
+  let out = '', i = 0;
+  while (i < runs.length) {
+    if (!runs[i].b) { out += runs[i++].t; continue; }
+    let seg = ''; while (i < runs.length && runs[i].b && runs[i].t !== '\n') seg += runs[i++].t;
+    if (!seg) { out += runs[i++].t; continue; }
+    const m = seg.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    out += m[2] ? `${m[1]}**${m[2]}**${m[3]}` : seg;
+  }
+  return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+txt.addEventListener('paste', e => {
+  const cd = e.clipboardData; if (!cd) return;
+  const html = cd.getData('text/html'); if (!html || !/<(b|strong)\b|font-weight/i.test(html)) return;
+  let out; try { out = htmlToMarked(html); } catch (_) { return; }
+  if (!out || !out.includes('**')) return; // sem negrito real: deixa o navegador colar normal
+  e.preventDefault();
+  txt.setRangeText(out, txt.selectionStart, txt.selectionEnd, 'end');
+  txt.dispatchEvent(new Event('input'));
+});
 let saveT;
 txt.addEventListener('input', () => {
   active.content = txt.value; active.updatedAt = Date.now(); active.title = titleOf(active);
@@ -612,6 +657,8 @@ addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout((
 // [PAUSA], [PAUSA 5] e pauzinhos | viram pontos de parada de verdade.
 function fmtText(t) {
   return esc(t)
+    .replace(/\*\*([^*\n]+?)\*\*/g, '<b class="bd">$1</b>')
+    .replace(/(^|[\s(\[\-—"“'])\*([^\s*](?:[^*\n]*?[^\s*])?)\*(?=$|[\s.,;:!?)\]\-—"”'])/gm, '$1<b class="bd">$2</b>')
     .replace(/\[PAUSA(?:\s*(\d{1,2})\s*s?)?\]/gi, (m, n) => `<span class="mk-pause" data-s="${n || ''}">PAUSA${n ? ' ' + n + ' s' : ''}</span>`)
     .replace(/\|+/g, m => `<span class="mk-pause mk-bar" data-s="">${m}</span>`)
     .replace(/^[ \t]*---[ \t]*$/gm, '<span class="mk-sep"></span>');
@@ -645,6 +692,13 @@ function renderPauseTag(now) {
   t.style.top = (readY() + lineH() * 0.75) + 'px'; t.style.display = 'block';
 }
 const lineH = () => prefs.fontSize * 1.4;
+function boldColor(mode, fg, light) {
+  if (mode === 'amarelo') { const f = [1, 3, 5].map(i => parseInt(fg.slice(i, i + 2), 16)); // texto já amarelado → branco
+    if (!light && f[0] > 180 && f[1] > 150 && f[2] < 120) return '#ffffff';
+    return light ? '#9a6400' : '#ffd400'; }
+  if (mode === 'vermelho') return light ? '#c4161c' : '#ff5148';
+  return 'inherit';
+}
 function setScroll(v) { S.pos = v; pscroll.scrollTop = v; S.setPos = pscroll.scrollTop; S.hold = null; syncNextPause(); }
 function applyPrompter(keepPos) {
   const ratio = keepPos && pscroll.scrollHeight ? S.pos / pscroll.scrollHeight : 0;
@@ -657,7 +711,10 @@ function applyPrompter(keepPos) {
   const rgb = [1, 3, 5].map(i => parseInt(bg.slice(i, i + 2), 16));
   pr.style.setProperty('--pfg', fg); pr.style.setProperty('--pbg', rgb.join(','));
   pr.style.setProperty('--pa', (S.mode === 'cam' ? prefs.bgA : 100) / 100);
-  pr.classList.toggle('lightbg', rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 > 150);
+  const light = rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 > 150;
+  pr.classList.toggle('lightbg', light);
+  pr.style.setProperty('--pbold', boldColor(prefs.bold, fg, light));
+  pr.classList.toggle('bd-sub', prefs.bold === 'sublinhado');
   ptext.style.marginLeft = ptext.style.marginRight = prefs.margin + '%';
   ptext.style.paddingTop = (top + prefs.spacing * lh) + 'px';
   ptext.style.paddingBottom = Math.max(0, pr.clientHeight - lh - top) + 'px';
