@@ -101,6 +101,10 @@ textarea{flex:1;min-height:120px;width:100%;resize:none;background:var(--bg2);co
 #camErr p{max-width:420px;margin:0;color:#ddd}
 #camErr div{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 
+#finishing{position:fixed;inset:0;z-index:45;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:24px;text-align:center;background:rgba(0,0,0,.85);font-size:20px}
+#finishing.on{display:flex}
+#finishing span{font-size:15px;color:var(--mut)}
+
 /* Gaveta */
 #sheet{position:fixed;inset:0;z-index:30;display:none}
 #sheet.on{display:block}
@@ -263,6 +267,9 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
   </nav>
 </section>
 
+<!-- FINALIZANDO O ARQUIVO -->
+<div id="finishing" role="status" aria-live="polite"><b>Finalizando o vídeo…</b><span id="finMsg">Não feche o app.</span></div>
+
 <!-- TELA 3: GAVETA DE AJUSTES -->
 <div id="sheet" role="dialog" aria-label="Ajustes">
   <div class="bk" id="sheetBk"></div>
@@ -365,7 +372,7 @@ input[type=range]{width:100%;accent-color:var(--red);height:32px}
 
 <script>
 {
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const THEMES = { classico:['#ffffff','#000000'], amarelo:['#ffd400','#000000'], verde:['#7cfc8a','#000000'], papel:['#141414','#faf6eb'] };
 const $ = s => document.querySelector(s);
 const LS_S = 'tpd.scripts', LS_P = 'tpd.prefs';
@@ -416,6 +423,7 @@ const LOOKS = {
 // Voz: limiar mínimo de RMS por sensibilidade e multiplicador sobre o ruído ambiente medido.
 const TH = { baixa:0.045, media:0.025, alta:0.012 };
 const NOISE_MULT = { baixa:4, media:3, alta:2.2 };
+const NOISE_MAX = 0.03; // acima disso já é voz, não ruído de ambiente: evita que o modo Voz fique surdo
 const HOLD_MS = 600, ATTACK_MS = 60, MANUAL_MS = 2000, CALIB_MS = 2000, WPM = 150;
 const SAMPLE = `Olá! Este é um roteiro de exemplo.
 
@@ -534,9 +542,10 @@ $('#chips').addEventListener('click', e => {
   else selectScript(b.dataset.id);
 });
 function clearText() { txt.value = ''; txt.dispatchEvent(new Event('input')); txt.focus(); }
-$('#btnClear').onclick = clearText;
+function askClear() { if (!txt.value.trim() || confirm('Apagar todo o texto deste roteiro? Não dá para desfazer.')) clearText(); }
+$('#btnClear').onclick = askClear;
 $('#btnDel').onclick = () => {
-  if (scripts.length === 1) return clearText();
+  if (scripts.length === 1) return askClear();
   if (!confirm('Excluir este roteiro?')) return;
   scripts = scripts.filter(s => s !== active); saveScripts(); selectScript(scripts[0].id); toast('Roteiro excluído.');
 };
@@ -589,7 +598,7 @@ function applyZoom() {
   }
 }
 function updateLookBtn() { $('#lookLbl').textContent = (LOOKS[prefs.look] || LOOKS.natural).label; }
-const S = { lines:null, curLine:-1, pauses:null, pauseDirty:true, nextP:0, hold:null, micLabel:'', mode:'cam', stream:null, audioTrack:null, raf:0, last:0, lastDraw:0, newFrame:true, running:false, pos:0, setPos:0, cur:0,
+const S = { lines:null, curLine:-1, pauses:null, pauseDirty:true, nextP:0, hold:null, micLabel:'', mode:'cam', stream:null, audioTrack:null, raf:0, last:0, lastDraw:0, newFrame:true, running:false, finishing:false, pos:0, setPos:0, cur:0,
   manualUntil:0, touching:false, resumeAt:0, recording:false, counting:false, recs:[], t0:0, timerI:0, vw:0, vh:0,
   bytes:0, memWarned:false, fps:{ n:0, t:0, low:0, warned:false }, hiddenDuringRec:false,
   voice:{ ctx:null, an:null, buf:null, level:0, speaking:false, holdUntil:0, aboveSince:0, micStream:null, noise:null, calibUntil:0, calib:[] } };
@@ -896,8 +905,8 @@ async function enableVoice() {
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3500;
     const an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.8;
     src.connect(hp); hp.connect(lp); lp.connect(an);
-    Object.assign(S.voice, { ctx, an, buf: new Float32Array(an.fftSize), level: 0, speaking: false, holdUntil: 0, aboveSince: 0, noise: prefs.noise });
-    if (prefs.noise == null) calibrate(true);
+    Object.assign(S.voice, { ctx, an, buf: new Float32Array(an.fftSize), level: 0, speaking: false, holdUntil: 0, aboveSince: 0, noise: prefs.noise > NOISE_MAX ? null : prefs.noise });
+    if (S.voice.noise == null) calibrate(true);
     return true;
   } catch (e) { voiceFail('Não consegui analisar o áudio do microfone neste navegador.'); return false; }
 }
@@ -934,9 +943,15 @@ function voiceLevel(now) {
     v.calib.push(v.level);
     if (now >= v.calibUntil) {
       const s = v.calib.slice().sort((a, c) => a - c);
-      v.noise = s.length ? Math.max(0.0005, s[Math.floor(s.length * 0.9)]) : null; v.calibUntil = 0; v.calib = [];
-      prefs.noise = v.noise; savePrefs(); renderNoise();
-      toast('Pronto: ruído do ambiente medido.');
+      const hi = s[Math.floor(s.length * 0.9)] || 0, lo = s[Math.floor(s.length * 0.1)] || 0;
+      v.calibUntil = 0; v.calib = [];
+      if (hi > 0.02 && hi > lo * 2.5) { // som alto que sobe e desce é fala: descarta a medição
+        toast('Ouvi voz durante a medição, então ela foi descartada. Para calibrar, abra Ajustes e fique em silêncio 2 s.', 6000);
+      } else {
+        v.noise = s.length ? Math.min(NOISE_MAX, Math.max(0.0005, hi)) : null;
+        prefs.noise = v.noise; savePrefs(); renderNoise();
+        toast('Pronto: ruído do ambiente medido.');
+      }
     }
     v.speaking = false; drawMeter(thresholds().on); return;
   }
@@ -948,7 +963,7 @@ function voiceLevel(now) {
     v.aboveSince = 0;
     if (v.level < th.off && now > v.holdUntil) v.speaking = false;
     // Ruído contínuo que muda (ventilador ligou, trânsito): acompanha o piso devagar.
-    if (!v.speaking && v.noise != null && v.level < th.off) v.noise = v.noise * 0.998 + v.level * 0.002;
+    if (!v.speaking && v.noise != null && v.level < th.off) { const k = v.level < v.noise ? 0.01 : 0.002; v.noise = Math.min(NOISE_MAX, v.noise * (1 - k) + v.level * k); }
   }
   drawMeter(th.on);
 }
@@ -1014,7 +1029,7 @@ const CMDS = [
   [/\bcomando\s+(mais devagar|mais lento|devagar)\b/, 'slower', 'Mais devagar']
 ];
 const norm = t => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const cmdWanted = () => prefs.cmdVoice && $('#studio').classList.contains('on') && !S.recording && !S.counting;
+const cmdWanted = () => prefs.cmdVoice && $('#studio').classList.contains('on') && !S.recording && !S.counting && !S.finishing;
 function cmdSync() { if (cmdWanted()) cmdStart(); else cmdStop(); renderCmdBadge(); }
 function cmdStart() {
   if (CMD.rec || CMD.offline) { renderCmdBadge(); return; }
@@ -1184,6 +1199,7 @@ $('#btnVoz').onclick = async () => {
 };
 document.addEventListener('keydown', e => {
   if (!$('#studio').classList.contains('on') || $('#sheet').classList.contains('on')) return;
+  if (S.finishing) return e.preventDefault();
   if (e.code === 'Space' || e.key === 'Enter' || e.key === 'MediaPlayPause') { e.preventDefault(); playToggle(); }
   else if (e.key === 'Home') $('#bTop').onclick();
   else if (e.key === 'ArrowUp') $('#velUp').onclick(); else if (e.key === 'ArrowDown') $('#velDn').onclick();
@@ -1196,6 +1212,7 @@ function pickMime() {
     'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
 }
 $('#rec').onclick = async () => {
+  if (S.finishing) return;
   if (S.recording) return stopRec();
   if (S.counting) { S.counting = false; return; } // tocar de novo cancela a contagem
   if (!S.stream || !S.vw) return toast('A câmera ainda não está pronta.');
@@ -1220,8 +1237,9 @@ function makeRecorder(f, mime) {
   try { rec = new MediaRecorder(ms, mime ? { mimeType: mime, videoBitsPerSecond: q.bps[f], audioBitsPerSecond: 128000 } : { videoBitsPerSecond: q.bps[f] }); }
   catch (e) { rec = new MediaRecorder(ms); }
   const item = { fmt: f, rec, chunks: [], tracks, failed: false };
-  item.stopped = new Promise(r => { rec.onstop = r; });
-  rec.ondataavailable = e => { if (e.data && e.data.size) { item.chunks.push(e.data); S.bytes += e.data.size; checkMem(); } };
+  item.done = false; item.lastData = 0;
+  rec.onstop = () => { item.done = true; };
+  rec.ondataavailable = e => { if (e.data && e.data.size && !item.dropped) { item.chunks.push(e.data); item.lastData = performance.now(); S.bytes += e.data.size; checkMem(); } };
   rec.onerror = () => {
     item.failed = true;
     const others = S.recs.filter(i => i !== item && !i.failed);
@@ -1271,15 +1289,33 @@ function checkMem() {
   }
   if (bytes > MEM_LIMIT) { toast('Limite de memória atingido: gravação encerrada para não perder o vídeo.', 7000, true); stopRec(); }
 }
+// Em MP4 o navegador só entrega o arquivo no fim, e aparelho lento ou gravação longa demora: espera cada gravador
+// terminar de verdade. Alguns iPhones não avisam o fim (onstop): aí vale o dado que chegou depois de parar.
+const FINISH_MAX_MS = 180000;
+async function waitRecs(recs) {
+  const t0 = performance.now();
+  const ready = i => {
+    if (i.done) return true;
+    const now = performance.now();
+    if (i.lastData > t0) return now - i.lastData > 5000;
+    return i.chunks.length > 0 && now - t0 > 15000;
+  };
+  while (!recs.every(ready) && performance.now() - t0 < FINISH_MAX_MS) {
+    await sleep(100);
+    if (performance.now() - t0 > 5000) $('#finMsg').textContent = 'Está demorando mais que o normal. Não feche o app: o vídeo ainda está sendo salvo.';
+  }
+}
 async function stopRec(discard = false) {
   if (!S.recording) return;
-  S.recording = false; disarmDiscard(); clearInterval(S.timerI); setRunning(false);
+  S.recording = false; S.finishing = !discard; disarmDiscard(); clearInterval(S.timerI); setRunning(false);
   $('#rec').classList.remove('on'); $('#rec').setAttribute('aria-label', 'Gravar'); $('#recTimer').style.display = 'none';
   const dur = (performance.now() - S.t0) / 1000;
+  if (!discard) { $('#finMsg').textContent = 'Não feche o app.'; $('#finishing').classList.add('on'); $('#sheet').classList.remove('on'); }
+  const waiting = discard ? null : waitRecs(S.recs);
   S.recs.forEach(i => { try { if (i.rec.state !== 'inactive') i.rec.stop(); } catch (e) {} });
-  await Promise.race([Promise.all(S.recs.map(i => i.stopped)), sleep(5000)]);
+  if (waiting) await waiting;
   if (discard) {
-    S.recs.forEach(i => { i.tracks.forEach(t => t.stop()); i.chunks.length = 0; });
+    S.recs.forEach(i => { i.dropped = true; i.tracks.forEach(t => t.stop()); i.chunks.length = 0; });
     S.recs = []; S.bytes = 0; cmdSync(); setScroll(0);
     return toast('Gravação descartada.');
   }
@@ -1296,7 +1332,7 @@ async function stopRec(discard = false) {
     i.chunks.length = 0; // libera os pedaços: o arquivo final já tem tudo
     out.push({ fmt: i.fmt, blob, url: URL.createObjectURL(blob), ext, type, name: `teleprompter-${FMT[i.fmt].file}-${st}.${ext}` });
   }
-  S.recs = []; S.bytes = 0;
+  S.recs = []; S.bytes = 0; S.finishing = false; $('#finishing').classList.remove('on');
   if (!out.length) { cmdSync(); return toast('Nada foi gravado. Tente de novo com a qualidade Leve.', 6000, true); }
   closeStudio(); openReview(out, dur);
 }
@@ -1435,7 +1471,7 @@ $('#revTabs').onclick = e => { const b = e.target.closest('button'); if (b) sele
 function download(i) {
   const it = R.items[i]; if (!it) return;
   const a = document.createElement('a'); a.href = it.url; a.download = it.name; a.rel = 'noopener';
-  document.body.appendChild(a); a.click(); a.remove();
+  document.body.appendChild(a); a.click(); a.remove(); it.saved = true;
   const b = document.querySelector(`#revSingles button[data-i="${i}"]`);
   if (b) { b.classList.add('done'); b.textContent = `✓ ${FMT[it.fmt].short} enviado ao navegador`; }
 }
@@ -1462,6 +1498,7 @@ async function shareFiles(all) {
     if (navigator.canShare && !navigator.canShare({ files })) continue;
     try {
       await navigator.share({ files, title: 'Vídeo do Teleprompter' });
+      if (files.length === R.items.length) R.items.forEach(it => { it.saved = true; }); else if (R.items[R.sel]) R.items[R.sel].saved = true;
       if (s > 0) toast('Este aparelho só compartilha um vídeo por vez. Troque a aba e compartilhe o outro.', 6000);
       return;
     } catch (e) {
@@ -1478,8 +1515,14 @@ function clearReview() {
   R.items = [];
   player.pause(); player.removeAttribute('src'); player.load();
 }
-$('#revAgain').onclick = () => { clearReview(); if (prefs.autoFull) enterFS(); openStudio('cam'); };
-$('#revEdit').onclick = () => { clearReview(); show('editor'); };
+// Sair da revisão apaga os vídeos: se algum ainda não foi baixado nem compartilhado, pergunta antes.
+function leaveReview() {
+  const n = R.items.filter(it => !it.saved).length;
+  if (n && !confirm(n === 1 ? (R.items.length > 1 ? `O vídeo ${FMT[R.items.find(it => !it.saved).fmt].short} ainda não foi salvo. Apagar mesmo assim?` : 'Este vídeo ainda não foi salvo. Apagar mesmo assim?') : 'Os 2 vídeos ainda não foram salvos. Apagar mesmo assim?')) return false;
+  clearReview(); return true;
+}
+$('#revAgain').onclick = () => { if (!leaveReview()) return; if (prefs.autoFull) enterFS(); openStudio('cam'); };
+$('#revEdit').onclick = () => { if (leaveReview()) show('editor'); };
 let revDiscT = 0;
 $('#revDiscard').onclick = () => {
   const b = $('#revDiscard');
@@ -1487,7 +1530,7 @@ $('#revDiscard').onclick = () => {
   clearTimeout(revDiscT); revDiscT = 0; clearReview(); toast('Vídeo descartado.'); if (prefs.autoFull) enterFS(); openStudio('cam');
 };
 addEventListener('pagehide', () => R.items.forEach(it => URL.revokeObjectURL(it.url)));
-addEventListener('beforeunload', e => { if (S.recording || R.items.length) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (S.recording || S.finishing || R.items.length) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ============ PWA ============ */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
